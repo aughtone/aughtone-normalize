@@ -21,6 +21,12 @@ import kotlin.test.assertTrue
  * derived under it.
  *
  * Adding cases is allowed. Editing or deleting one is not.
+ *
+ * Characters are written as escapes so a reviewer can see exactly which code points are pinned, and so
+ * no editor or bundler can quietly substitute one. The substitutions that matter most are invisible:
+ * a confusable glyph or a reordered combining mark leaves every assertion here passing while the case
+ * it was written to cover is gone. `tools:suite-invariants` enforces this, so a literal non-ASCII
+ * character in an expectation fails the build rather than waiting for a reviewer to notice it.
  */
 class DomainByteStabilityU17Test {
 
@@ -54,19 +60,19 @@ class DomainByteStabilityU17Test {
             "EXAMPLE.COM" to "example.com",
             "ExAmPlE.CoM" to "example.com",
             // an internationalized label becomes its A-label
-            "café.fr" to "xn--caf-dma.fr",
-            "münchen.de" to "xn--mnchen-3ya.de",
+            "caf\u00E9.fr" to "xn--caf-dma.fr",
+            "m\u00FCnchen.de" to "xn--mnchen-3ya.de",
             // one script per row: Cyrillic, Greek, Arabic, Han
-            "пример.рф" to "xn--e1afmkfd.xn--p1ai",
-            "παράδειγμα.ελ" to "xn--hxajbheg2az3al.xn--qxam",
-            "مثال.السعودية" to "xn--mgbh0fb.xn--mgberp4a5d4ar",
-            "例え.テスト" to "xn--r8jz45g.xn--zckzah",
+            "\u043F\u0440\u0438\u043C\u0435\u0440.\u0440\u0444" to "xn--e1afmkfd.xn--p1ai",
+            "\u03C0\u03B1\u03C1\u03AC\u03B4\u03B5\u03B9\u03B3\u03BC\u03B1.\u03B5\u03BB" to "xn--hxajbheg2az3al.xn--qxam",
+            "\u0645\u062B\u0627\u0644.\u0627\u0644\u0633\u0639\u0648\u062F\u064A\u0629" to "xn--mgbh0fb.xn--mgberp4a5d4ar",
+            "\u4F8B\u3048.\u30C6\u30B9\u30C8" to "xn--r8jz45g.xn--zckzah",
             // an A-label that arrives already encoded round-trips to itself
             "xn--caf-dma.fr" to "xn--caf-dma.fr",
             // a label that needs NFC: e + combining acute becomes the composed form, then encodes
-            "café.fr" to "xn--caf-dma.fr",
+            "cafe\u0301.fr" to "xn--caf-dma.fr",
             // the deviation characters are not mapped under nontransitional processing
-            "faß.de" to "xn--fa-hia.de",
+            "fa\u00DF.de" to "xn--fa-hia.de",
             // a 63-octet label is the boundary and is allowed
             ("a".repeat(63) + ".com") to ("a".repeat(63) + ".com"),
         )
@@ -106,7 +112,7 @@ class DomainByteStabilityU17Test {
         assertEquals("example.com.", canonical("example.com.", DomainPolicy.AsciiU17Lenient))
         assertEquals("a".repeat(64) + ".com", canonical("a".repeat(64) + ".com", DomainPolicy.AsciiU17Lenient))
         // and it still produces the same A-label for an ordinary internationalized name
-        assertEquals("xn--caf-dma.fr", canonical("café.fr", DomainPolicy.AsciiU17Lenient))
+        assertEquals("xn--caf-dma.fr", canonical("caf\u00E9.fr", DomainPolicy.AsciiU17Lenient))
     }
 
     @Test
@@ -115,15 +121,15 @@ class DomainByteStabilityU17Test {
         // resolves in another, or that hides an invisible character, is not a name at all.
         for (policy in DomainPolicy.all) {
             // an RTL label ending in a Latin letter breaks the bidi rule
-            assertRefused<DomainNormalizationError.BidiRule>("א1a.com", policy)
+            assertRefused<DomainNormalizationError.BidiRule>("\u05D01a.com", policy)
             // a zero-width joiner with no virama before it
-            assertRefused<DomainNormalizationError.JoinerRule>("ab‍cd.com", policy)
+            assertRefused<DomainNormalizationError.JoinerRule>("ab\u200Dcd.com", policy)
         }
     }
 
     @Test
     fun normalizingIsIdempotent() {
-        val inputs = listOf("example.com", "café.fr", "xn--caf-dma.fr", "пример.рф", "faß.de")
+        val inputs = listOf("example.com", "caf\u00E9.fr", "xn--caf-dma.fr", "\u043F\u0440\u0438\u043C\u0435\u0440.\u0440\u0444", "fa\u00DF.de")
         for (policy in DomainPolicy.all) {
             for (input in inputs) {
                 val once = canonical(input, policy)

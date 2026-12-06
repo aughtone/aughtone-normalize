@@ -21,7 +21,7 @@ Every normalizer in the roster is built: email, credit-card/PAN, IBAN, IPv4, IPv
 | `:quodlibet` | `io.github.aughtone.normalize:quodlibet` | every normalizer that carries no lookup table of its own: email and its pieces, credit-card/PAN, IBAN, IPv4, IPv6 and networks, MAC addresses, UUIDs and usernames, each with named frozen policies and typed, value-free errors. It depends on `:ubilibet`, because an address's domain is normalized as a domain — a caller touching no domain ships none of those tables |
 | `:unicode` | `io.github.aughtone.normalize:unicode` | configurable text normalization — trim, spaces, case, case folding, NFC/NFD/NFKC/NFKD — over ASCII or against tables frozen from a pinned Unicode release, never the platform's; its Android artifact bundles a lint check for rules written out of order |
 | `:ubilibet` | `io.github.aughtone.normalize:ubilibet` | every hostname and domain, ASCII included, under UTS-46 with Punycode, URLs, and validating ToUnicode for display — the full IDNA conformance suite passes on every target |
-| `:confusables` | `io.github.aughtone.normalize:confusables` | UTS-39 skeletons for spoof detection, including the bidirectional algorithm the standard defines them through |
+| `:confusables` | `io.github.aughtone.normalize:confusables` | UTS-39 skeletons for spoof detection, including the bidirectional algorithm the standard defines them through, and a query for invisible characters — zero-width spaces, bidi overrides, tag characters |
 | `:phone` | `io.github.aughtone.normalize:phone` | phone numbers to E.164, with the region on the policy so a country code is never guessed |
 | `:common` | `io.github.aughtone.normalize:common` | the shared `Normalized` contract, the policy identity grammar, and resolution of a stored id back to its policy |
 
@@ -39,12 +39,16 @@ Four more things move in `0.0.4`, and only the first changes bytes. **Whitespace
 
 **Moving from `0.0.4`?** Two things change and **no canonical bytes do**. `Outcome`'s accessors follow `kotlin.Result` now — `dataOrNull()` is `getOrNull()`, `dataOrThrow()` is `getOrThrow()`, `dataOrElse { }` is `getOrElse { }` — and the old names are gone rather than deprecated, so a caller sees unresolved references rather than warnings. The one thing the compiler will not catch: a failure callback now receives the `Throwable` itself, whose `message` is nullable, so `it.message` keeps compiling and starts writing `null`; use `it.message ?: it.toString()`. Separately, `ExtensionPolicy.forRegion(region)` writes `phone.extension:region.ca` where it used to write `phone.extension` — it shared an identity with `ExtensionPolicy.E164`, which accepts different input. A stored extension's own bytes are unaffected.
 
+**Moving from `0.0.5`?** One thing changes behaviour, in `:phone`, and **no canonical bytes do**. `PhoneNormalizationError.ExtensionNotSupported` is now `PostDialNotSupported`, and `#`, `,` and `;` are no longer read as an extension marker — they introduce a dialling instruction, which may or may not be an extension. `normalizePhone` refused all three before and still does, under the new name. What changes is `normalizePhoneWithExtension`: `+1 212 555 0123,4` used to return extension `4`, and now refuses, as does a dangling `#` or `,`. A `when` over the error names will stop compiling, which is the change announcing itself; the refusals that used to be acceptances will not. `0.0.6` also added the `removeMarks()` and `keepAlnum()` text rules and a `normalizePhoneWithExtension` overload taking the number and extension separately, none of which moves an existing policy.
+
+**Moving from `0.0.6`?** Nothing you call changes and **no canonical bytes do**, but **which phone numbers a policy accepts can**. The libphonenumber metadata moves to 9.0.45, and validity is part of what `:phone` asks: a number in a range a region has since retired is now refused by a strict policy where it used to be accepted, and the trailing-group guard can stop firing for the same reason, so a lenient policy can accept input it used to refuse as an ambiguous extension — `+263 1312345-6` is now `+26313123456`. Every token you already stored is still correct and still matches, which is why no policy version moves. If you store tokens derived from raw phone input, prefer the strict policies and re-check anything you re-read. Everything else in `0.0.7` is additive: a public `DefaultIgnorable` query in `:confusables` for finding invisible characters, and a Windows native target, `mingwX64`, in every module.
+
 ```kotlin
 // build.gradle.kts
 kotlin {
     sourceSets {
         commonMain.dependencies {
-            implementation("io.github.aughtone.normalize:quodlibet:0.0.5")
+            implementation("io.github.aughtone.normalize:quodlibet:0.0.7")
         }
     }
 }
@@ -55,13 +59,15 @@ Or with a version catalog:
 ```toml
 # gradle/libs.versions.toml
 [versions]
-aughtone-normalize = "0.0.5"
+aughtone-normalize = "0.0.7"
 
 [libraries]
 aughtone-normalize-quodlibet = { module = "io.github.aughtone.normalize:quodlibet", version.ref = "aughtone-normalize" }
 ```
 
-**Targets:** JVM, Android, iOS (`arm64`, `x64`, `simulatorArm64`), JS (browser), wasmJs (browser), Linux x64.
+**Targets:** JVM, Android, iOS (`arm64`, `simulatorArm64`), macOS (`arm64`), Windows (`mingwX64`), JS (browser), wasmJs (browser), Linux (`x64`, `arm64`).
+
+**Toolchain:** built with Kotlin 2.5.0, Gradle 9.9.3 and AGP 9.5.3, against Android `compileSdk` 37.2 with `minSdk` 17, on a JDK 17 toolchain. The Unicode data is pinned separately at 17.0.0 and does not move with the toolchain — see [ADR-0002](docs/knowledge/decisions/ADR-0002-generating-the-unicode-tables.md).
 
 ## 🤖 Guidance for coding agents
 
@@ -74,6 +80,7 @@ They exist because an agent writing against this suite already believes it knows
 These are deliberately different promises, and the distinction matters more here than in most libraries:
 
 - **A published policy's output is frozen forever.** `EmailPolicy.Address` (id `email`, version 1) will produce the same bytes for the same input in every future release. A rules change mints a *new* policy version; it is never an in-place improvement, because that would orphan every token already derived under the old one. Store `policyId` and `policyVersion` beside anything you derive.
+- **Except that which phone numbers a policy *accepts* follows the phonenumber metadata.** Validity is part of what `:phone` asks, and every metadata refresh moves it, so a refresh can turn an accepted input into a refused one or the reverse. It never changes the bytes written for an input accepted in both releases, so a stored token stays correct and keeps matching, and no policy version moves for it; each such change is listed as breaking in the changelog. If you re-derive tokens from raw phone input, record `PhoneNumberUtil.metadataVersion` beside them.
 - **The Kotlin API is not stable yet.** At `0.0.x` names and signatures may still move. Pin an exact version.
 
 ## 📚 Documentation
@@ -220,7 +227,7 @@ normalizePhone("(212) 555-0123", PhonePolicy.e164ForRegion("us")).getOrNull()?.c
 
 **An extension can be kept, or refused.** `normalizePhoneWithExtension(value, ExtensionPolicy.E164)` returns the E.164 number and the extension beside it, each with its own identity — the same shape as the email mailbox and its subaddress. Use it when an extension is data you want to keep; use `normalizePhone` when you want one canonical string and nothing else. The marker is the boundary: the number is whatever `normalizePhone` makes of the text before it, so the two calls agree about every number and about every refusal. A marker that can only mean an extension and has nothing after it introduces nothing, so `+1 212 555 0123 ext` is that number with no extension. `#`, `,` and `;` are not extension markers, so `+1 212 555 0123#` is refused. `normalizePhoneWithExtension(number, extension, policy)` is the additive overload for a caller who already holds the two pieces apart, and consults no marker vocabulary on either side.
 
-**An extension is refused, not dropped.** `#`, `,` and `;` are post-dial markers rather than extension markers, and are refused under every policy as `PostDialNotSupported`, and a trailing group written with ordinary formatting — the `+43 1 58058-0` Durchwahl style — is refused when the number is already valid without it. Folding those digits into the subscriber number would produce a different, entirely plausible number, which is the one failure a token cannot survive.
+**An extension is refused, not dropped.** `#`, `,` and `;` are post-dial markers rather than extension markers, and are refused under every policy as `PostDialNotSupported`, and a trailing group written with ordinary formatting — the `+43 1 58058-0` Durchwahl style — is refused when the number is already valid without it. Folding those digits into the subscriber number would produce a different, entirely plausible number, which is the one failure a token cannot survive. "Already valid" is a question about the embedded metadata, so a refresh that retires a range can change the answer — which is one reason to prefer the strict policies for anything you store.
 
 **The region travels on the policy, and nothing is ever guessed.** `E164` accepts only input carrying its own country code; `e164ForRegion` reads national-format input against a region you named. A guessed country code does not fail loudly — it produces a valid-looking token for a *different number*, and by then the input is gone. The region is part of the identity, because it records how national input was read, so `phone.e164` and `phone.e164:region.ca` are different policies. Every phone policy writes the same E.164 number, though, and declares the comparable form `phone.e164` (`PhoneForms.E164`): systems that read numbers with different regions, or leniently, match through `comparability` rather than by trusting that their strings agree.
 
@@ -237,6 +244,21 @@ val b = normalizeSkeleton("раypal", ConfusablePolicy.SkeletonU17).getOrNull()?
 **A skeleton is a check, never an account key.** It is deliberately many-to-one — that is what makes a lookalike collide with its target — so two genuinely different users can share one. Derive your identity from the plain value, compute the skeleton beside it, and use a collision to *flag* something for review.
 
 It is also a `NormalizationStep`, so a table-free normalizer can take it from a caller: `normalizeUsername(value, UsernamePolicy.Basic, listOf(ConfusablePolicy.SkeletonU17))` produces the policy identity `username.basic:skeleton.u17`, which never matches the plain `username.basic`.
+
+**Invisible characters are a query, not a policy.** `DefaultIgnorable` answers from the pinned `Default_Ignorable_Code_Point` property, mints no id and rewrites nothing:
+
+```kotlin
+import io.github.aughtone.normalize.confusables.DefaultIgnorable
+
+if (DefaultIgnorable.isPresentIn(input)) {                 // short-circuits, allocates nothing on clean text
+    for (hit in DefaultIgnorable.occurrencesIn(input)) {   // each hit pairs the code point with its index
+        val name = "U+" + hit.codePoint.toString(16).uppercase().padStart(4, '0')
+        println("$name at index ${hit.index}")
+    }
+}
+```
+
+**Detect and refuse; never strip and then act.** Deleting a zero-width space turns `rm<ZWSP>-rf` into a command that runs. And the property is wider than "invisible characters": it includes the variation selector in most emoji and the tag characters that spell flags, so refusing any member refuses ordinary emoji. Its answers track the library's Unicode release rather than freezing — `DefaultIgnorable.UNICODE_VERSION` says which.
 
 ### Resolving a Stored Policy (`:common`)
 

@@ -2,6 +2,7 @@ README.md	Home
 decisions/ADR-0001-supplying-a-region-to-the-phone-normalizer.md	Decisions-ADR-0001-Supplying-A-Region-To-The-Phone-Normalizer
 decisions/ADR-0002-generating-the-unicode-tables.md	Decisions-ADR-0002-Generating-The-Unicode-Tables
 decisions/ADR-0003-bundling-modules-by-weight.md	Decisions-ADR-0003-Bundling-Modules-By-Weight
+decisions/ADR-0004-publishing-the-pinned-unicode-properties.md	Decisions-ADR-0004-Publishing-The-Pinned-Unicode-Properties
 decisions/README.md	Decisions
 guides/DOC-0003-getting-started.md	Guides-DOC-0003-Getting-Started
 guides/DOC-0004-adding-a-normalizer.md	Guides-DOC-0004-Adding-A-Normalizer

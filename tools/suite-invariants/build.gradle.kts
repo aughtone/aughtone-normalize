@@ -39,6 +39,47 @@ dependencies {
     testImplementation(project(":phone"))
 }
 
+// `FrozenCorpusEscapeTest` reads the other modules' test sources instead of calling into them, because the
+// convention it enforces is about how an expectation is SPELLED - something no compiled constant records.
+// Gradle cannot infer an input it never sees, so without this the test task goes UP-TO-DATE whenever only a
+// corpus changed, which is precisely the moment the check has to run. It was skipped exactly that way
+// before this was declared.
+val frozenCorpusSources = fileTree(rootProject.layout.projectDirectory) {
+    include("**/src/commonTest/kotlin/**/*.kt")
+    exclude("**/build/**")
+}
+
+// `DependencySkillTest` reads the shipped skills and the build files that publish them, for the same reason
+// and with the same hazard: a skill's `name` and `metadata.version` have to agree with the build, and
+// nothing about that agreement survives into a compiled constant. Both are declared so that editing a skill
+// or a module's coordinates re-runs the check instead of leaving the task UP-TO-DATE.
+val shippedSkillSources = fileTree(rootProject.layout.projectDirectory) {
+    include("**/src/commonMain/skills/**")
+    exclude("**/build/**")
+}
+
+val publicationBuildFiles = fileTree(rootProject.layout.projectDirectory) {
+    include("*/build.gradle.kts")
+    exclude("**/build/**")
+}
+
 tasks.withType<Test>().configureEach {
     useJUnitPlatform()
+
+    inputs.files(frozenCorpusSources)
+        .withPropertyName("frozenCorpusSources")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+
+    inputs.files(shippedSkillSources)
+        .withPropertyName("shippedSkillSources")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+
+    inputs.files(publicationBuildFiles)
+        .withPropertyName("publicationBuildFiles")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+
+    // The root and the version being built are facts only the build has. Handing them over beats having the
+    // test discover them: a check that keeps its own copy of the expected version is checking itself.
+    systemProperty("normalize.rootDir", rootProject.layout.projectDirectory.asFile.absolutePath)
+    systemProperty("normalize.version", libs.versions.versionName.get())
 }

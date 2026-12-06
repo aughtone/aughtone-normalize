@@ -12,6 +12,12 @@ import kotlin.test.assertTrue
  * ones: every one of them is a transform that looks like an improvement, makes more URLs compare equal,
  * and would change which resource some of them address. If one starts failing because the normalizer
  * grew a new rule, the rule is the bug.
+ *
+ * Characters are written as escapes so a reviewer can see exactly which code points are pinned, and so
+ * no editor or bundler can quietly substitute one. The substitutions that matter most are invisible:
+ * a confusable glyph or a reordered combining mark leaves every assertion here passing while the case
+ * it was written to cover is gone. `tools:suite-invariants` enforces this, so a literal non-ASCII
+ * character in an expectation fails the build rather than waiting for a reviewer to notice it.
  */
 class UrlByteStabilityU17Test {
 
@@ -30,7 +36,7 @@ class UrlByteStabilityU17Test {
             "HTTPS://Example.COM/Path" to "https://example.com/Path",
             "https://example.com/path" to "https://example.com/path",
             // an internationalized host becomes its A-label, through the named domain policy
-            "https://café.fr/menu" to "https://xn--caf-dma.fr/menu",
+            "https://caf\u00E9.fr/menu" to "https://xn--caf-dma.fr/menu",
             // the default port is redundant; any other port is not
             "https://example.com:443/a" to "https://example.com/a",
             "http://example.com:80/a" to "http://example.com/a",
@@ -123,7 +129,7 @@ class UrlByteStabilityU17Test {
     fun normalizingIsIdempotent() {
         val inputs = listOf(
             "HTTPS://Example.COM/Path",
-            "https://café.fr/menu",
+            "https://caf\u00E9.fr/menu",
             "https://example.com/a/./b/../c",
             "https://example.com/?b=2&a=1#frag",
         )

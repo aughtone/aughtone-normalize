@@ -1,7 +1,6 @@
 import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.targets.js.webpack.KotlinWebpackConfig
-import org.jetbrains.kotlin.gradle.tasks.KotlinCompileCommon
 
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
@@ -20,18 +19,32 @@ kotlin {
 
     android {
         namespace = "io.github.aughtone.normalize.phone"
-        compileSdk = libs.versions.android.compileSdk.get().toInt()
+        compileSdk {
+            version = release(libs.versions.android.compileSdk.get().toInt()) {
+                minorApiLevel = libs.versions.android.compileSdkMinor.get().toInt()
+            }
+        }
         minSdk = libs.versions.android.minSdk.get().toInt()
 
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_17)
         }
+
+        // Runs commonTest on Android as host tests. Without this AGP compiles the Android target and runs
+        // none of its tests, so the frozen byte-stability corpora - the suite's record of what every
+        // published policy produces - never ran on a published target at all.
+        withHostTest {}
     }
 
     // See: https://kotlinlang.org/docs/js-project-setup.html
+    //
+    // Deliberately no `generateTypeScriptDefinitions()`. Only `@JsExport`ed declarations reach a `.d.ts`, and
+    // nothing in this suite is exported, so the flag produced definitions for an empty surface - a published
+    // artifact advertising a TypeScript API that was never built. The target stays published for Kotlin/JS
+    // callers, who call the Kotlin API directly and need no export. Offering a TypeScript surface means
+    // choosing and exporting one, which is permanent public API rather than a build flag.
     js {
         browser {
-            generateTypeScriptDefinitions()
             webpackTask {
                 output.libraryTarget = "commonjs2"
             }
@@ -45,11 +58,10 @@ kotlin {
             val projectDirPath = project.projectDir.path
             commonWebpackConfig {
                 devServer = (devServer ?: KotlinWebpackConfig.DevServer()).apply {
-                    static = (static ?: mutableListOf()).apply {
-                        // Serve sources to debug inside browser
-                        add(rootDirPath)
-                        add(projectDirPath)
-                    }
+                    // Serve sources to debug inside browser. One call per directory: the `static`
+                    // property that took a list is deprecated in favour of this function.
+                    static(rootDirPath)
+                    static(projectDirPath)
                 }
             }
         }
@@ -75,37 +87,31 @@ kotlin {
     linuxX64()
     linuxArm64()
 
+    // Native Windows. Nothing here touches a process, a path, a pipe or a terminal - the suite is
+    // frozen tables and pure stdlib over them, with no `expect`/`actual` and no source set but
+    // `commonMain` - so none of what usually fails to port from POSIX to Windows applies. Tests
+    // compile and link here but can only be executed on Windows itself.
+    mingwX64()
+
     // Native macOS, for command-line tools and native desktop apps. The code is all common, so the
     // target needs nothing of its own.
     macosArm64()
 
     sourceSets {
-        val commonMain by getting {
+        getByName("commonMain") {
             dependencies {
                 api(project(":common"))
                 api(libs.aughtone.types)
                 api(libs.aughtone.phonenumber)
             }
         }
-        val commonTest by getting {
+        getByName("commonTest") {
             dependencies {
                 implementation(libs.kotlin.test)
             }
         }
     }
 
-    // XXX Remove when this is resolved. This is a workaround.
-    //  https://youtrack.jetbrains.com/issue/KT-66568/w-KLIB-resolver-The-same-uniquename...-found-in-more-than-one-library
-    metadata {
-        compilations.all {
-            val compilationName = rootProject.name
-            compileTaskProvider.configure {
-                if (this is KotlinCompileCommon) {
-                    moduleName = "${project.group}:${project.name}_$compilationName"
-                }
-            }
-        }
-    }
 }
 
 mavenPublishing {

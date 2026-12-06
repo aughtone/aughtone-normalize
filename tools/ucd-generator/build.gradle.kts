@@ -22,7 +22,7 @@ val repositoryRoot = rootProject.layout.projectDirectory
  * Regenerate the frozen tables from the pinned Unicode data. Run by a human when moving to a new
  * Unicode release; the output is checked in, so an ordinary build never runs it.
  */
-val generateUnicodeTables by tasks.registering(JavaExec::class) {
+val generateUnicodeTables = tasks.register<JavaExec>("generateUnicodeTables") {
     group = "unicode"
     description = "Regenerate the frozen Unicode tables from the pinned UCD files."
     mainClass.set("io.github.aughtone.normalize.tools.ucd.MainKt")
@@ -34,7 +34,7 @@ val generateUnicodeTables by tasks.registering(JavaExec::class) {
  * Prove the checked-in tables are what the pinned data produces. Wired into `check`, so a table
  * edited by hand, or left behind when the data moved, fails the build rather than shipping.
  */
-val verifyUnicodeTables by tasks.registering(JavaExec::class) {
+val verifyUnicodeTables = tasks.register<JavaExec>("verifyUnicodeTables") {
     group = "verification"
     description = "Fail if the checked-in Unicode tables differ from what the pinned UCD produces."
     mainClass.set("io.github.aughtone.normalize.tools.ucd.MainKt")

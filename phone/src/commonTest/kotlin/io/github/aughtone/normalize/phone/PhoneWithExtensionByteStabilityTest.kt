@@ -13,6 +13,12 @@ import kotlin.test.assertTrue
  * moved, which silently re-keys every token derived under the old split.
  *
  * Adding cases is allowed. Editing one is a new policy version, not an edit.
+ *
+ * Characters are written as escapes so a reviewer can see exactly which code points are pinned, and so
+ * no editor or bundler can quietly substitute one. The substitutions that matter most are invisible:
+ * a confusable glyph or a reordered combining mark leaves every assertion here passing while the case
+ * it was written to cover is gone. `tools:suite-invariants` enforces this, so a literal non-ASCII
+ * character in an expectation fails the build rather than waiting for a reviewer to notice it.
  */
 class PhoneWithExtensionByteStabilityTest {
 
@@ -59,13 +65,13 @@ class PhoneWithExtensionByteStabilityTest {
         Triple("+49 89 636 48018 9 x1", "+4989636480189", "1"),
 
         // Extension digits fold to ASCII by the same rule as the number: any script, one spelling.
-        Triple("+1 212 555 0123 ext ４", "+12125550123", "4"),
-        Triple("+1 212 555 0123 ext ٤", "+12125550123", "4"),
-        Triple("+1 212 555 0123 ext ४", "+12125550123", "4"),
+        Triple("+1 212 555 0123 ext \uFF14", "+12125550123", "4"),
+        Triple("+1 212 555 0123 ext \u0664", "+12125550123", "4"),
+        Triple("+1 212 555 0123 ext \u096A", "+12125550123", "4"),
         // Supplementary plane: MATHEMATICAL BOLD DIGIT FOUR, U+1D7D2. An astral character is a valid
         // scalar value, so it survives compilation on every target - unlike a lone surrogate, which does
         // not and is constructed rather than written wherever one is needed (#34).
-        Triple("+1 212 555 0123 ext 𝟒", "+12125550123", "4"),
+        Triple("+1 212 555 0123 ext \uD835\uDFD2", "+12125550123", "4"),
     )
 
     /**
@@ -182,7 +188,7 @@ class PhoneWithExtensionByteStabilityTest {
         }
 
         // Any decimal digits, one spelling - the same frozen fold the number gets.
-        val folded = normalizePhoneWithExtension("+12125550123", "４", ExtensionPolicy.E164)
+        val folded = normalizePhoneWithExtension("+12125550123", "\uFF14", ExtensionPolicy.E164)
         assertTrue(folded is Outcome.Success, "got $folded")
         assertEquals("4", folded.data.extension?.canonical)
 

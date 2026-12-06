@@ -33,8 +33,35 @@ import io.github.aughtone.types.outcome.getOrElse
  *
  * Unlike the Unicode-backed policies, nothing here is frozen against a table this repository controls:
  * the country metadata belongs to the phonenumber library. A version is minted when moving to a newer
- * release of that library changes what this policy produces for some input in the frozen corpus. Most
- * callers will never see a bump - and the field exists so that the one who does can tell.
+ * release of that library changes the **canonical bytes** this policy writes for an input it accepted
+ * before - the case where a token already stored stops matching. Most callers will never see a bump, and
+ * the field exists so that the one who does can tell.
+ *
+ * ## What a policy accepts tracks the metadata, and that is not a version bump
+ *
+ * Which inputs a policy accepts at all is decided partly by libphonenumber's validity data, and that data
+ * moves with every refresh: a region retires a range, and a number it used to call valid stops being one.
+ * So a refresh can turn an accepted input into a refused one, or a refused one into an accepted one,
+ * without changing a single byte the policy writes for anything it accepted in both releases.
+ *
+ * That does **not** mint a version. Every token already derived is still correct and still matches, so
+ * marking them all stale would protect nothing and make matching harder. It is recorded as breaking in
+ * the changelog instead, because a caller re-normalizing input it already holds can get a different
+ * answer. If you store tokens derived from raw input you may re-read later, record the phonenumber
+ * metadata version beside them - [PhoneNumberUtil.metadataVersion] - and treat a change in it as a reason
+ * to re-check, not as a reason to distrust what you stored.
+ *
+ * Two places consult validity, and they move differently:
+ *
+ * - A **strict** policy refuses a number the metadata calls invalid. A refresh can only move a strict
+ *   policy toward refusing more, which fails loudly.
+ * - The **trailing-group guard**, which applies to every policy, refuses an input whose number is already
+ *   complete without its last group, because the group could be an extension or part of the number and
+ *   nothing in the characters says which. It decides "already complete" by asking whether the shorter
+ *   number is valid. When a refresh retires that shorter number, the guard stops firing and the group is
+ *   taken as part of the number. Under a strict policy the result is then refused anyway unless it is
+ *   valid; under a **lenient** policy it is accepted. That is the one way a refresh can turn a refusal
+ *   into a silent acceptance - see [E164Lenient].
  */
 class PhonePolicy internal constructor(
     override val id: String,
@@ -70,7 +97,20 @@ class PhonePolicy internal constructor(
             dropsUnsupportedCharacters = false,
         )
 
-        /** As [E164], but a number the metadata calls invalid is normalized rather than refused. */
+        /**
+         * As [E164], but a number the metadata calls invalid is normalized rather than refused.
+         *
+         * **What this accepts tracks the embedded metadata more than [E164] does.** It asks nothing about
+         * whether the result is valid, so the only protection it has against reading an extension as part
+         * of the number is the trailing-group guard - and that guard depends on validity data a refresh can
+         * change. When a region retires a range, input such as `+263 1312345-6`, refused as ambiguous under
+         * metadata 9.0.39, is accepted as `+26313123456` under 9.0.45: a different number, from input that
+         * read as a number with extension 6. See the class comment for why that is not a version bump.
+         *
+         * Choose this for matching numbers that may be new, test or not-yet-assigned, where refusing a
+         * well-formed number would lose data. For deriving an identifier you will store and match on, prefer
+         * [E164], which can only move toward refusing more.
+         */
         val E164Lenient: PhonePolicy = PhonePolicy(
             id = chainOf(Base, PolicyLink.Lenient),
             version = 1,
@@ -91,7 +131,12 @@ class PhonePolicy internal constructor(
          */
         fun e164ForRegion(region: String): PhonePolicy = regionPolicy(region, lenient = false)
 
-        /** As [e164ForRegion], with validity checking relaxed. */
+        /**
+         * As [e164ForRegion], with validity checking relaxed.
+         *
+         * Carries the same caveat as [E164Lenient]: what it accepts tracks the embedded metadata, and a
+         * refresh that retires a range can turn an input refused as ambiguous into an accepted one.
+         */
         fun e164ForRegionLenient(region: String): PhonePolicy = regionPolicy(region, lenient = true)
 
         /** The policies published without a region. The region ones are built on demand. */

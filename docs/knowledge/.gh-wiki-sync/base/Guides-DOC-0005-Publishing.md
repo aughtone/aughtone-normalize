@@ -32,7 +32,7 @@ gh api /repos/aughtone/aughtone-normalize/actions/organization-secrets --jq '.se
 **Pushing to `master` is what publishes.** Nothing else does. That push triggers `.github/workflows/publish.yml`, which tags the commit, creates a GitHub release, and uploads to Maven Central — so `master` should only ever receive a finished, version-bumped release.
 
 1. **Start the release branch** from `develop` — `release/v<version>`.
-2. **Bump the version** in `gradle/libs.versions.toml` — `versionName` under `[versions]`. Both modules read it. **Do this before `master` sees the merge**: the workflow greps that exact line to derive the tag name, so whatever the file says is what gets tagged and published.
+2. **Bump the version** in `gradle/libs.versions.toml` — `versionName` under `[versions]`. Every module reads it. **Do this before `master` sees the merge**: the workflow greps that exact line to derive the tag name, so whatever the file says is what gets tagged and published.
 3. **Move the `CHANGELOG.md` entries** from `## [Unreleased]` into a new dated version heading, and update the link definitions at the bottom of the file.
 4. **Merge the release branch into `master`**, and back into `develop` so the version bump and changelog are not stranded on a branch.
 5. **Push `master`.** That push is the trigger. Push `develop` and any tags too.
@@ -46,6 +46,8 @@ Publishing a GitHub release by hand also works and runs the publish job on its o
 **The credentials must actually resolve, which for this org means the repository must be public.** The workflow creates the tag and a public, non-draft GitHub release *before* it attempts the upload. If the credentials come back empty the upload fails but the tag and release remain, advertising a version that never reached Central — recovering means deleting both and re-cutting. See the prerequisites above for how to check, and why the obvious check misleads.
 
 **The release branch gets no CI.** `test.yml` runs on `develop` only, matching the other projects in the family, so nothing validates a release branch between leaving `develop` and publishing from `master`. Run `./gradlew check` locally before merging, or add `release/**` to the test workflow's triggers.
+
+**If the phonenumber dependency moved, check what it moved before it ships.** A metadata refresh can change which numbers a phone policy accepts without changing a single byte it writes, so the byte-stability corpus passing proves less than it looks. `PhoneRetiredRangeTest` is the corpus for this: a failure there means the refresh changed whether real input is accepted or refused. Re-derive each moved case against the new metadata, re-record it, and file the change under **Breaking** in the changelog, naming the inputs that moved and in which direction — a refusal that became an acceptance is the one to state outright, because nothing else will report it. When adding a case for a new refresh, run it against the *old* metadata as well: a case that passes on both releases is not covering what changed. None of this is a policy version bump; `PhonePolicy`'s documentation says when one is.
 
 ## After publishing
 
