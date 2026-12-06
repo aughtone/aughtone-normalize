@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+## [0.0.7] - 2026-12-06
+
 ### Breaking
 
 - **Which numbers a phone policy accepts now follows libphonenumber metadata 9.0.45, with `io.github.aughtone:phonenumber` moving to 0.0.5 — so some input `0.0.6` accepted is now refused, and some it refused is now accepted.** It is filed as breaking for the reason `0.0.6` filed its post-dial change: a caller re-normalizing input it already holds can get a different answer. It changes no API and no E.164 output, and **no policy id, policy version or canonical byte changes** — the frozen byte-stability corpora pass unchanged on every target this host can execute, so every token already derived is still correct and still matches. That is why the policy version does not move: bumping it would mark every stored token as stale while its bytes are still right. What metadata can move is a **refusal**, because `:phone` asks libphonenumber about validity twice and neither question is about the bytes. A strict policy refuses a number the metadata calls invalid, so a number in a range a region has retired — upstream's example is a legacy 7-digit Harare fixed-line form — is now refused with `NotValidForRegion` where `0.0.6` accepted it, while still formatting to the same E.164. The second is the direction worth watching: the ambiguous-trailing-group guard refuses an input whose number is already complete without its last group, and it decides that by asking whether the shorter number is valid — so a retired range can stop the guard firing, and an input that was refused as ambiguous is folded and **accepted** instead. **That is measured, not hypothetical:** `+263 1312345-6` under a lenient policy was refused as `AmbiguousTrailingGroup` by `0.0.6` and is now accepted as `+26313123456` — a number invalid in both metadata releases, produced from an input that read as a number with extension 6. A strict policy still refuses it, now as `NotValidForRegion`. Both cases are pinned in a new frozen corpus, `PhoneRetiredRangeTest`, verified to fail against the old metadata for exactly these reasons, so the next refresh that moves them is caught rather than shipped. The lenient policies require no validity and are unaffected by the first case. The recorded metadata version in the frozen corpus is re-recorded to 9.0.45, which is the tripwire working as designed rather than a test being relaxed: it moved only with the corpus already green.
@@ -148,7 +150,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - **Multiplatform targets**: published for JVM, Android, iOS (`arm64`, `x64`, `simulatorArm64`), JS (browser), wasmJs (browser) and Linux x64. The same test suite runs on each, so the canonical form is verified identical across them rather than assumed.
 - **Shared `Normalized` contract (`:common`)**: the `Normalized` interface (`canonical`, `policyId`, `policyVersion`) is the common result shape every normalizer in the suite reports, so a derived hash can always be stored beside the policy identity that produced it.
 
-[Unreleased]: https://github.com/aughtone/aughtone-normalize/compare/v0.0.6...HEAD
+[Unreleased]: https://github.com/aughtone/aughtone-normalize/compare/v0.0.7...HEAD
+[0.0.7]: https://github.com/aughtone/aughtone-normalize/compare/v0.0.6...v0.0.7
 [0.0.6]: https://github.com/aughtone/aughtone-normalize/compare/v0.0.5...v0.0.6
 [0.0.5]: https://github.com/aughtone/aughtone-normalize/compare/v0.0.4...v0.0.5
 [0.0.4]: https://github.com/aughtone/aughtone-normalize/compare/v0.0.3...v0.0.4
