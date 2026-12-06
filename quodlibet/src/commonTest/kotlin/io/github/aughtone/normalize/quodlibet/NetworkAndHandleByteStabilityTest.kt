@@ -19,6 +19,12 @@ import kotlin.test.assertTrue
  *
  * If a test fails, the canonical form changed and every token derived under that policy is orphaned.
  * Mint a new policy version rather than editing an expectation.
+ *
+ * Characters are written as escapes so a reviewer can see exactly which code points are pinned, and so
+ * no editor or bundler can quietly substitute one. The substitutions that matter most are invisible:
+ * a confusable glyph or a reordered combining mark leaves every assertion here passing while the case
+ * it was written to cover is gone. `tools:suite-invariants` enforces this, so a literal non-ASCII
+ * character in an expectation fails the build rather than waiting for a reviewer to notice it.
  */
 class NetworkAndHandleByteStabilityTest {
 
@@ -84,8 +90,8 @@ class NetworkAndHandleByteStabilityTest {
             "a.l.i.c.e" to "a.l.i.c.e",     // dots are significant: no provider rules here
             "@alice" to "@alice",           // the sigil is an ordinary character
             "alice_01-x" to "alice_01-x",
-            "Ärger" to "Ärger",             // non-ASCII case is NOT folded, exactly as email does
-            "ПРИМЕР" to "ПРИМЕР",
+            "\u00C4rger" to "\u00C4rger",             // non-ASCII case is NOT folded, exactly as email does
+            "\u041F\u0420\u0418\u041C\u0415\u0420" to "\u041F\u0420\u0418\u041C\u0415\u0420",
             "a".repeat(300) to "a".repeat(300), // no length cap
         )
         for ((input, expected) in corpus) {

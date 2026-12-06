@@ -21,6 +21,12 @@ import kotlin.test.assertTrue
  *
  * If a test here fails, the canonical form changed, and every token already derived under that policy
  * is now unmatchable. Mint a new policy version instead of editing an expectation.
+ *
+ * Characters are written as escapes so a reviewer can see exactly which code points are pinned, and so
+ * no editor or bundler can quietly substitute one. The substitutions that matter most are invisible:
+ * a confusable glyph or a reordered combining mark leaves every assertion here passing while the case
+ * it was written to cover is gone. `tools:suite-invariants` enforces this, so a literal non-ASCII
+ * character in an expectation fails the build rather than waiting for a reviewer to notice it.
  */
 class FinancialByteStabilityTest {
 
@@ -52,7 +58,7 @@ class FinancialByteStabilityTest {
         assertRefusedPan<PanNormalizationError.UnexpectedCharacter>("4111a111111111111", PanPolicy.Digits)
         // Non-ASCII digits are refused rather than converted: this module carries no table, and a
         // guessed conversion would be worse than a refusal.
-        assertRefusedPan<PanNormalizationError.UnexpectedCharacter>("４111111111111111", PanPolicy.Digits)
+        assertRefusedPan<PanNormalizationError.UnexpectedCharacter>("\uFF14111111111111111", PanPolicy.Digits)
 
         // The lenient policy relaxes the checksum and nothing else.
         val lenient = normalizePan(wrongCheckDigit, PanPolicy.DigitsLenient)

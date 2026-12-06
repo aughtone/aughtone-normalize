@@ -39,6 +39,12 @@ import kotlin.test.assertTrue
  *
  * Adding cases. If you find an input class that is not pinned, pin it — this corpus is a floor,
  * not a ceiling. Deleting or editing an existing expectation is not an allowed change.
+ *
+ * Characters are written as escapes so a reviewer can see exactly which code points are pinned, and so
+ * no editor or bundler can quietly substitute one. The substitutions that matter most are invisible:
+ * a confusable glyph or a reordered combining mark leaves every assertion here passing while the case
+ * it was written to cover is gone. `tools:suite-invariants` enforces this, so a literal non-ASCII
+ * character in an expectation fails the build rather than waiting for a reviewer to notice it.
  */
 class EmailByteStabilityTest {
 
@@ -47,7 +53,7 @@ class EmailByteStabilityTest {
             is Outcome.Success -> o.data.canonical
             is Outcome.Failure -> throw AssertionError(
                 "FROZEN CORPUS BROKEN: an input that must normalize now fails with " +
-                    "${o.exception::class.simpleName}. Do not change the expectation — the " +
+                    "${o.exception::class.simpleName}. Do not change the expectation \u2014 the " +
                     "implementation regressed.",
             )
         }
@@ -86,12 +92,12 @@ class EmailByteStabilityTest {
         "U.S.E.R+tag@GoogleMail.com" to "u.s.e.r@googlemail.com",
 
         // non-ASCII is preserved, and non-ASCII case is NOT folded
-        "José@Example.com" to "josé@example.com",
-        "Ä@example.com" to "Ä@example.com",
-        "ÄÖÜ@example.com" to "ÄÖÜ@example.com",
+        "Jos\u00E9@Example.com" to "jos\u00E9@example.com",
+        "\u00C4@example.com" to "\u00C4@example.com",
+        "\u00C4\u00D6\u00DC@example.com" to "\u00C4\u00D6\u00DC@example.com",
 
         // a well-formed supplementary character passes through untouched
-        "a😀@example.com" to "a😀@example.com",
+        "a\uD83D\uDE00@example.com" to "a\uD83D\uDE00@example.com",
 
         // the separator is the LAST one, so a local part may legally contain one
         "A@B@C.com" to "a@b@c.com",
@@ -107,8 +113,8 @@ class EmailByteStabilityTest {
         "user@example.com\u00A0" to "user@example.com",
 
         // no IDNA, no ToASCII, no punycode — the domain is raw bytes, ASCII-lowercased only
-        "user@café.fr" to "user@café.fr",
-        "User@CAFÉ.fr" to "user@cafÉ.fr",
+        "user@caf\u00E9.fr" to "user@caf\u00E9.fr",
+        "User@CAF\u00C9.fr" to "user@caf\u00C9.fr",
     )
 
     @Test
@@ -118,7 +124,7 @@ class EmailByteStabilityTest {
                 expected,
                 canonical(input, EmailPolicy.SubaddressRemoved),
                 "FROZEN CORPUS BROKEN for input <$input>. The canonical form of SubaddressRemoved has " +
-                    "changed. Do NOT update this expectation — mint a new policy version instead. " +
+                    "changed. Do NOT update this expectation \u2014 mint a new policy version instead. " +
                     "See the class KDoc.",
             )
         }
@@ -182,7 +188,7 @@ class EmailByteStabilityTest {
             // trim + ASCII-lowercase ONLY — the subaddress is deliberately kept
             "  User+Tag@Gmail.com  " to "user+tag@gmail.com",
             "U.S.E.R@gmail.com" to "u.s.e.r@gmail.com",
-            "José+x@Example.com" to "josé+x@example.com",
+            "Jos\u00E9+x@Example.com" to "jos\u00E9+x@example.com",
         )
         for ((input, expected) in corpus) {
             assertEquals(

@@ -18,6 +18,12 @@ import kotlin.test.assertTrue
  * version, not an edit. See `EmailByteStabilityTest` and DOC-0001.
  *
  * Adding cases is allowed. Editing or deleting an expectation is not.
+ *
+ * Characters are written as escapes so a reviewer can see exactly which code points are pinned, and so
+ * no editor or bundler can quietly substitute one. The substitutions that matter most are invisible:
+ * a confusable glyph or a reordered combining mark leaves every assertion here passing while the case
+ * it was written to cover is gone. `tools:suite-invariants` enforces this, so a literal non-ASCII
+ * character in an expectation fails the build rather than waiting for a reviewer to notice it.
  */
 class EmailSubaddressByteStabilityTest {
 
@@ -56,7 +62,7 @@ class EmailSubaddressByteStabilityTest {
         "a+b@c@example.com" to "b@c",
 
         // non-ASCII is preserved and its case is not folded
-        "user+Äé@example.com" to "Äé",
+        "user+\u00C4\u00E9@example.com" to "\u00C4\u00E9",
     )
 
     @Test
@@ -76,7 +82,7 @@ class EmailSubaddressByteStabilityTest {
             "u.s.e.r@gmail.com",
             "user@example.com",
             "\u3000user+x@example.com",
-            "user+x@café.fr",
+            "user+x@caf\u00E9.fr",
         )
         for (input in inputs) {
             val direct = normalizeEmail(input, EmailPolicy.SubaddressRemoved)

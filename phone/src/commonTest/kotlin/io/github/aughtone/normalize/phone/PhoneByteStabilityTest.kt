@@ -17,6 +17,12 @@ import kotlin.test.assertTrue
  * If an expectation changes, the canonical form changed, and every token already derived under that
  * policy is unmatchable. That includes changes caused by moving to a newer phonenumber release: the
  * corpus is what tells you a dependency bump was not invisible.
+ *
+ * Characters are written as escapes so a reviewer can see exactly which code points are pinned, and so
+ * no editor or bundler can quietly substitute one. The substitutions that matter most are invisible:
+ * a confusable glyph or a reordered combining mark leaves every assertion here passing while the case
+ * it was written to cover is gone. `tools:suite-invariants` enforces this, so a literal non-ASCII
+ * character in an expectation fails the build rather than waiting for a reviewer to notice it.
  */
 class PhoneByteStabilityTest {
 
@@ -59,9 +65,9 @@ class PhoneByteStabilityTest {
         // The library publishes a frozen digit table covering every Unicode decimal digit, so a number
         // typed on a Thai or Arabic keyboard normalizes to the same bytes as one typed on a Latin one.
         // This module ships no digit table of its own, which is why `:phone` needs that dependency.
-        val arabicIndic = "+١٢١٢٥٥٥٠١٢٣"
-        val thai = "+๑๒๑๒๕๕๕๐๑๒๓"
-        val fullwidth = "＋１２１２５５５０１２３"
+        val arabicIndic = "+\u0661\u0662\u0661\u0662\u0665\u0665\u0665\u0660\u0661\u0662\u0663"
+        val thai = "+\u0E51\u0E52\u0E51\u0E52\u0E55\u0E55\u0E55\u0E50\u0E51\u0E52\u0E53"
+        val fullwidth = "\uFF0B\uFF11\uFF12\uFF11\uFF12\uFF15\uFF15\uFF15\uFF10\uFF11\uFF12\uFF13"
         for (input in listOf(arabicIndic, thai, fullwidth)) {
             assertEquals("+12125550123", canonical(input, PhonePolicy.E164), "FROZEN: <$input>")
         }
@@ -97,14 +103,14 @@ class PhoneByteStabilityTest {
         // refusing the fullwidth space beside it. Worse, the same narrowness made the trailing-group
         // guard blind: an en dash slipped past it and returned a folded, wrong number under leniency.
         // The separator class is now as wide as the digit class, and this input normalizes.
-        assertEquals("+12125550123", canonical("+1 212 5550123", PhonePolicy.E164))
+        assertEquals("+12125550123", canonical("+1\u00A0212\u00A05550123", PhonePolicy.E164))
     }
 
     @Test
     fun leniencyDropsCruftAndAcceptsImplausibleNumbers() {
         // The lenient policies relax two things and nothing else: unsupported characters are dropped
         // rather than refused, and a number the metadata calls invalid is normalized anyway.
-        assertEquals("+12125550123", canonical("+1 212 5550123", PhonePolicy.E164Lenient))
+        assertEquals("+12125550123", canonical("+1\u00A0212\u00A05550123", PhonePolicy.E164Lenient))
         // Too short to be a real US number: the strict policy refuses it, the lenient one takes it.
         assertRefused<PhoneNormalizationError.NotValidForRegion>("+1 212 555", PhonePolicy.E164)
         assertEquals("+1212555", canonical("+1 212 555", PhonePolicy.E164Lenient))

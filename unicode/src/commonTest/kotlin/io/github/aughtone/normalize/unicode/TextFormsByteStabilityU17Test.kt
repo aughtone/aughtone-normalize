@@ -41,18 +41,18 @@ class TextFormsByteStabilityU17Test {
 
     // Written as escapes rather than literal characters so the expectations survive any editor,
     // and so a reviewer can see exactly which code points are being pinned.
-    private val aWithRing = "Å"            // LATIN CAPITAL LETTER A WITH RING ABOVE
-    private val aThenRing = "Å"           // A + COMBINING RING ABOVE
-    private val angstrom = "Å"             // ANGSTROM SIGN, a singleton decomposition
-    private val ohmSign = "Ω"              // OHM SIGN, also a singleton
-    private val hangulGa = "가"             // HANGUL SYLLABLE GA
-    private val hangulJamo = "가"     // its jamo spelling
-    private val ligatureFi = "ﬁ"           // LATIN SMALL LIGATURE FI, compatibility only
-    private val superscriptTwo = "²"       // SUPERSCRIPT TWO, compatibility only
-    private val fullWidthA = "Ａ"           // FULLWIDTH LATIN CAPITAL LETTER A
-    private val qWithTwoMarks = "q̣̇" // q + DOT ABOVE (230) + DOT BELOW (220), out of order
-    private val qReordered = "q̣̇"    // the canonical ordering of the same marks
-    private val notoSans = "𐌀"       // a supplementary character, unaffected by normalization
+    private val aWithRing = "\u00C5"            // LATIN CAPITAL LETTER A WITH RING ABOVE
+    private val aThenRing = "A\u030A"           // A + COMBINING RING ABOVE
+    private val angstrom = "\u212B"             // ANGSTROM SIGN, a singleton decomposition
+    private val ohmSign = "\u2126"              // OHM SIGN, also a singleton
+    private val hangulGa = "\uAC00"             // HANGUL SYLLABLE GA
+    private val hangulJamo = "\u1100\u1161"     // its jamo spelling
+    private val ligatureFi = "\uFB01"           // LATIN SMALL LIGATURE FI, compatibility only
+    private val superscriptTwo = "\u00B2"       // SUPERSCRIPT TWO, compatibility only
+    private val fullWidthA = "\uFF21"           // FULLWIDTH LATIN CAPITAL LETTER A
+    private val qWithTwoMarks = "q\u0307\u0323" // q + DOT ABOVE (230) + DOT BELOW (220), out of order
+    private val qReordered = "q\u0323\u0307"    // the canonical ordering of the same marks
+    private val oldItalicA = "\uD800\uDF00"     // U+10300 OLD ITALIC LETTER A, supplementary, unaffected by normalization
 
     @Test
     fun nfcIsFrozen() {
@@ -60,14 +60,14 @@ class TextFormsByteStabilityU17Test {
             aThenRing to aWithRing,
             aWithRing to aWithRing,
             angstrom to aWithRing,            // a singleton decomposes and recomposes to the letter
-            ohmSign to "Ω",              // OHM SIGN becomes GREEK CAPITAL LETTER OMEGA
+            ohmSign to "\u03A9",              // OHM SIGN becomes GREEK CAPITAL LETTER OMEGA
             hangulJamo to hangulGa,           // jamo compose arithmetically
             hangulGa to hangulGa,
             qWithTwoMarks to qReordered,      // marks are reordered, not recomposed
             ligatureFi to ligatureFi,         // canonical forms never touch a compatibility mapping
             superscriptTwo to superscriptTwo,
             fullWidthA to fullWidthA,
-            notoSans to notoSans,
+            oldItalicA to oldItalicA,
             "" to "",
             "plain ascii" to "plain ascii",
         )
@@ -85,7 +85,7 @@ class TextFormsByteStabilityU17Test {
             hangulGa to hangulJamo,
             qWithTwoMarks to qReordered,
             ligatureFi to ligatureFi,
-            notoSans to notoSans,
+            oldItalicA to oldItalicA,
         )
         for ((input, expected) in corpus) {
             assertEquals(expected, canonical(input, TextPolicy.NfdU17), "FROZEN: NFD of <$input>")
@@ -106,7 +106,7 @@ class TextFormsByteStabilityU17Test {
 
     @Test
     fun everyFormIsIdempotent() {
-        val inputs = listOf(aThenRing, angstrom, hangulJamo, qWithTwoMarks, ligatureFi, fullWidthA, notoSans)
+        val inputs = listOf(aThenRing, angstrom, hangulJamo, qWithTwoMarks, ligatureFi, fullWidthA, oldItalicA)
         for (policy in forms) {
             for (input in inputs) {
                 val once = canonical(input, policy)
