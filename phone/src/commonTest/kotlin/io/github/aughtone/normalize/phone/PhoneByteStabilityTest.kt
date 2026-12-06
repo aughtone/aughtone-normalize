@@ -158,7 +158,16 @@ class PhoneByteStabilityTest {
     fun theFrozenVersionsAreRecorded() {
         // What version 1 of these policies was frozen against. A change here means the canonical form
         // may have moved, which is what the corpus above is for.
-        assertEquals("9.0.39", PhoneNumberUtil.metadataVersion)
+        //
+        // Moved 9.0.39 -> 9.0.45 with aughtone-phonenumber 0.0.5, and the corpus above passed unchanged
+        // on every target, so no canonical byte moved with it. What the metadata CAN move is a refusal,
+        // because validity is asked twice here and neither question is about the bytes: a strict policy
+        // refuses an invalid number, and the ambiguous-trailing-group guard asks whether the number is
+        // already complete without its last group. A region retiring a range therefore refuses a number
+        // this suite used to accept, and - the direction worth watching - can also stop the guard firing,
+        // so an input that was ambiguous is folded and accepted instead. Re-record this only with the
+        // corpus green, never to make it green.
+        assertEquals("9.0.45", PhoneNumberUtil.metadataVersion)
         assertEquals("17.0.0", PhoneNumberUtil.digitUnicodeVersion)
     }
 }
