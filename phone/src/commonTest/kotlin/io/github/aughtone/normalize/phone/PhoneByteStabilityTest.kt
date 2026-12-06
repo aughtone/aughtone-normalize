@@ -156,8 +156,10 @@ class PhoneByteStabilityTest {
 
     @Test
     fun theFrozenVersionsAreRecorded() {
-        // What version 1 of these policies was frozen against. A change here means the canonical form
-        // may have moved, which is what the corpus above is for.
+        // The metadata and digit tables these corpora were recorded against. A change here means the
+        // canonical form may have moved, which is what the corpus above is for - and that what the
+        // policies accept may have moved, which is what PhoneRetiredRangeTest is for. Neither is a policy
+        // version bump by itself; see PhonePolicy for when one is.
         //
         // Moved 9.0.39 -> 9.0.45 with aughtone-phonenumber 0.0.5, and the corpus above passed unchanged
         // on every target, so no canonical byte moved with it. What the metadata CAN move is a refusal,
