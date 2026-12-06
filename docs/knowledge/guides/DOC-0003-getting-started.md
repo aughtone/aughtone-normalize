@@ -27,6 +27,8 @@ To iterate quickly on one target:
 
 Memory settings are deliberately **not** committed: `gradle.properties` leaves `org.gradle.jvmargs` commented out so each developer can set their own in `~/.gradle/gradle.properties`. The file carries a worked example for a large machine. CI passes its own settings on the command line.
 
+**A deprecation fails the build.** `gradle.properties` turns a Gradle deprecation, and any warning while compiling a build script, into a failure, so a deprecated API is caught in the commit that introduces it rather than at the next major Gradle or Kotlin upgrade. If a build fails that way, fix the call the message names — it gives the replacement. If the deprecation comes from a dependency and this build cannot fix it, override that one switch in `gradle.properties` with a comment naming the cause and the issue tracking it, rather than removing it. The release workflow switches both off on purpose, so a deprecation can never fail an upload after the release has already been tagged.
+
 ## Layout
 
 ```

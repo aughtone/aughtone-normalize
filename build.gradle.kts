@@ -25,9 +25,11 @@ subprojects {
 
 rootProject.plugins.withType<YarnPlugin> {
     rootProject.the<YarnRootExtension>().apply {
-        lockFileDirectory = project.rootDir.resolve("gradle/kotlin-js-store")
-        yarnLockMismatchReport = org.jetbrains.kotlin.gradle.targets.js.yarn.YarnLockMismatchReport.WARNING
-        reportNewYarnLock = false
-        yarnLockAutoReplace = true
+        // The Provider API forms; the plain `var` properties are deprecated and scheduled for removal in
+        // Kotlin 2.7.0.
+        lockFileDirectoryProperty.set(project.rootDir.resolve("gradle/kotlin-js-store"))
+        yarnLockMismatchReportProperty.set(org.jetbrains.kotlin.gradle.targets.js.yarn.YarnLockMismatchReport.WARNING)
+        reportNewYarnLockProperty.set(false)
+        yarnLockAutoReplaceProperty.set(true)
     }
 }

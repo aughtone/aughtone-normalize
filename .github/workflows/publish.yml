@@ -67,7 +67,14 @@ jobs:
           distribution: 'zulu'
           java-version: 21
       - name: Publish to MavenCentral
-        run: ./gradlew publishToMavenCentral --no-configuration-cache
+        # The deprecation guards in gradle.properties are switched off here, deliberately. create-release
+        # has already tagged and published the GitHub release by the time this runs, so a failure now
+        # leaves a release advertising a version that never reached Central. A deprecation is caught by
+        # `check` on develop; it must never be what stops an upload.
+        run: >-
+          ./gradlew publishToMavenCentral --no-configuration-cache
+          --warning-mode summary
+          -Dorg.gradle.kotlin.dsl.allWarningsAsErrors=false
         env:
           ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
           ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
