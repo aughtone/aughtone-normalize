@@ -165,8 +165,9 @@ class PhoneByteStabilityTest {
         // refuses an invalid number, and the ambiguous-trailing-group guard asks whether the number is
         // already complete without its last group. A region retiring a range therefore refuses a number
         // this suite used to accept, and - the direction worth watching - can also stop the guard firing,
-        // so an input that was ambiguous is folded and accepted instead. Re-record this only with the
-        // corpus green, never to make it green.
+        // so an input that was ambiguous is folded and accepted instead. Both directions are pinned, with a
+        // real retired range, in PhoneRetiredRangeTest - this corpus cannot see either, since neither moves
+        // a byte. Re-record this only with both corpora green, never to make them green.
         assertEquals("9.0.45", PhoneNumberUtil.metadataVersion)
         assertEquals("17.0.0", PhoneNumberUtil.digitUnicodeVersion)
     }
