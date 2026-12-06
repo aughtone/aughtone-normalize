@@ -11,8 +11,13 @@ description: >-
   Unicode characters that render alike, against confusable tables frozen into
   the library from a pinned Unicode release rather than the platform's data.
   A skeleton is deliberately many-to-one: it is a check, never an identity, an
-  account key or a unique index. Not for canonicalising a value you intend to
-  store - text and Unicode forms are in
+  account key or a unique index. Also answers whether text holds invisible or
+  hidden characters - zero-width spaces, bidi controls and overrides, soft
+  hyphens, variation selectors, tag characters - reporting each one found with
+  its code point and its position, from the same pinned Unicode release. Use
+  that to detect text that reads as one thing and parses as another, and to
+  tell a person exactly what was hidden and where. Not for canonicalising a
+  value you intend to store - text and Unicode forms are in
   io.github.aughtone.normalize:unicode, identifiers such as email addresses
   and usernames in io.github.aughtone.normalize:quodlibet, host names in
   io.github.aughtone.normalize:ubilibet.
@@ -47,6 +52,17 @@ if (existingSkeletons.contains(candidate)) flagForReview(newName)
 normalizeUsername(value, UsernamePolicy.Basic, listOf(ConfusablePolicy.SkeletonU17))
 ```
 
+**To find invisible characters, ask the property directly.** `DefaultIgnorable` is a query, not a policy: it mints no id, produces no canonical bytes, and refuses nothing. Check the clean path first, which allocates nothing, and ask for detail only when you are about to refuse:
+
+```kotlin
+if (DefaultIgnorable.isPresentIn(input)) {
+    val hidden = DefaultIgnorable.occurrencesIn(input)
+    refuse(hidden.joinToString { "U+%04X at index ${it.index}".format(it.codePoint) })
+}
+```
+
+Each hit pairs the code point with its UTF-16 index, so you can name what was found and point at where it sits without decoding surrogate pairs yourself. `codePoint in DefaultIgnorable` answers the same question for a single code point.
+
 ## Invariants and traps
 
 **A skeleton is never an identity.** It is many-to-one **on purpose** — that is what makes a lookalike collide with its target — so two genuinely different people can share one. Store it as an account key, a token or a unique index and a system merges their accounts, or refuses a legitimate registration as a duplicate. **Symptom:** two unrelated users resolving to one record, or a valid sign-up rejected as already taken. Use the skeleton to *flag* a collision for a human or a policy engine; derive the identity from the plain value.
@@ -61,11 +77,19 @@ normalizeUsername(value, UsernamePolicy.Basic, listOf(ConfusablePolicy.SkeletonU
 
 **Mixed-script and restriction-level detection are not here.** UTS-39 also defines identifier restriction levels and mixed-script confusability; this module implements the skeleton. Screening a name for script mixing is a separate decision, and this gives you the skeleton a display or a policy engine can use.
 
+**`Default_Ignorable_Code_Point` is wider than "invisible formatting characters", and this is the trap that bites.** Three of its 27 ranges carry text people legitimately type: `FE00..FE0F`, which includes the VS16 in most emoji presentation sequences, so a red heart `U+2764 U+FE0F` holds a member; `E0020..E007F`, the tag characters that spell emoji flag sequences; and `E0100..E01EF`, the selectors Japanese ideographic variation sequences use. `U+200D` ZERO WIDTH JOINER is a member too, and it is what holds a multi-person emoji together. **Symptom:** a gate that refuses "invisible characters" starts rejecting ordinary emoji and some ordinary Japanese, from real users, and the rejection looks correct in the logs. If you mean zero-width spaces and bidi controls, that is a narrower set, and composing it is yours to do - this reports what Unicode says and tells you what that covers.
+
+**This query tracks the library's Unicode release rather than freezing.** `DefaultIgnorable.UNICODE_VERSION` is the release the answers come from, and a later version of the library answers from a later release - a code point that was not a member can become one. That is the opposite of how a policy works: `skeleton.u17` names its release so its bytes never move. **Symptom:** text accepted by one version of your service and refused by the next, with no change in your own code. If you need an answer stable across upgrades, record `UNICODE_VERSION` beside whatever you derived and compare it.
+
+**Never strip these and then act on the result.** Deleting a zero-width space turns `rm<ZWSP>-rf` into a command that runs, and folding a fullwidth solidus turns inert text into a path. If you are inspecting text before executing, dialling, or resolving it, **detect and refuse** - do not repair and proceed. The repair is the vulnerability, and it is worse than the original because the refusal that would have caught it has already passed.
+
+**An occurrence localises content.** The index says where in the input a character sits, so logging a hit beside a value that is sensitive narrows that value for whoever reads the log. If your path is deliberately value-blind, use `isPresentIn` or `contains` and do not carry the index outward.
+
 **An unpaired surrogate is refused, not folded.** Half a character has no valid UTF-8 form and no display form either, so `ConfusableNormalizationError.UnpairedSurrogate` comes back — the only failure this module has.
 
 **Resolving a chained id needs every module in the chain.** `ConfusablesPolicies` alone resolves `skeleton.u17`. A composed id such as `username.basic:skeleton.u17` needs the resolvers combined — `QuodlibetPolicies + ConfusablesPolicies` — and one that also carries a text policy needs `UnicodePolicies` too. **Symptom:** `PolicyIdentityError.UnknownLink` naming the base, for an id this module helped write.
 
-**The public surface is five declarations.** `normalizeSkeleton`, `ConfusablePolicy` (with `SkeletonU17`), `NormalizedSkeleton`, `ConfusableNormalizationError` and `ConfusablesPolicies`. There is no `isConfusable(a, b)`, no `areConfusable`, no similarity score, and no `normalizeSkeletonOrNull`: comparing two skeletons for equality is the comparison, and it is yours to make.
+**The public surface is seven declarations.** `normalizeSkeleton`, `ConfusablePolicy` (with `SkeletonU17`), `NormalizedSkeleton`, `ConfusableNormalizationError` and `ConfusablesPolicies` for the skeleton; `DefaultIgnorable` and `DefaultIgnorableOccurrence` for the invisible-character query. There is no `isConfusable(a, b)`, no `areConfusable`, no similarity score, and no `normalizeSkeletonOrNull`: comparing two skeletons for equality is the comparison, and it is yours to make. There is no strip or refuse operation for the ignorables either - that would mint a policy id, and the deletion is the thing you should not be doing.
 
 ## What moved, and what it used to be called
 
