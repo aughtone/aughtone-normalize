@@ -44,7 +44,7 @@ Four more things move in `0.0.4`, and only the first changes bytes. **Whitespace
 kotlin {
     sourceSets {
         commonMain.dependencies {
-            implementation("io.github.aughtone.normalize:quodlibet:0.0.5")
+            implementation("io.github.aughtone.normalize:quodlibet:0.0.6")
         }
     }
 }
@@ -55,7 +55,7 @@ Or with a version catalog:
 ```toml
 # gradle/libs.versions.toml
 [versions]
-aughtone-normalize = "0.0.5"
+aughtone-normalize = "0.0.6"
 
 [libraries]
 aughtone-normalize-quodlibet = { module = "io.github.aughtone.normalize:quodlibet", version.ref = "aughtone-normalize" }
