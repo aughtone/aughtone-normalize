@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- **The build moves to Kotlin 2.5.0, AGP 9.5.3 and Gradle 9.9.3, and Android compiles against API 37.2.** Lint follows AGP at 32.5.3, per the catalog's own rule of AGP plus 23.0.0. The minor API level is set through AGP's `compileSdk { version = release(37) { minorApiLevel = 2 } }` block rather than the plain `compileSdk = 37`, which cannot express a minor level. **No policy id, policy version or canonical byte changes.** That is checked rather than asserted: the frozen byte-stability corpora are the suite's record of what every published policy produces, and they pass unchanged on the new compiler for every target this host can execute — JVM, Android, JS, wasmJs, iosSimulatorArm64 and macosArm64, 299 tests each — with Linux x64 and arm64 covered in CI, where they run on real hardware rather than under emulation. Every other target, iosArm64 and linuxArm64 included, compiles and links its test executable. A toolchain that changed canonical output would be a broken release whatever else it fixed, so the corpora are the gate.
+- **The frozen byte-stability corpora now run on Android.** AGP compiled the Android target and ran none of its tests, because a Kotlin Multiplatform Android target runs `commonTest` only when `withHostTest {}` asks it to — so Android was a published target whose canonical bytes nothing had ever checked. All six modules now declare it, and the corpora pass there with the same test count as every other target. Nothing about the library changes; what changes is that a claim the suite makes about Android is now tested rather than assumed.
+- **The published `js` artifact no longer carries TypeScript definitions.** `generateTypeScriptDefinitions()` was configured in all six modules while nothing in the suite is `@JsExport`ed, and only exported declarations reach a `.d.ts` — so the flag described an empty surface, and the artifact advertised a TypeScript API that was never built. The `js` and `wasmJs` targets are unchanged and still published: a Kotlin/JS caller consumes the Kotlin API directly and needs no export. Offering a TypeScript surface means choosing and exporting one, which is public API rather than a build flag, and is not done here. Removing the flag also drops `typescript` from the JS build's lockfile.
+
 ## [0.0.6] - 2026-11-25
 
 ### Breaking

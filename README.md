@@ -61,7 +61,9 @@ aughtone-normalize = "0.0.5"
 aughtone-normalize-quodlibet = { module = "io.github.aughtone.normalize:quodlibet", version.ref = "aughtone-normalize" }
 ```
 
-**Targets:** JVM, Android, iOS (`arm64`, `x64`, `simulatorArm64`), JS (browser), wasmJs (browser), Linux x64.
+**Targets:** JVM, Android, iOS (`arm64`, `simulatorArm64`), macOS (`arm64`), JS (browser), wasmJs (browser), Linux (`x64`, `arm64`).
+
+**Toolchain:** built with Kotlin 2.5.0, Gradle 9.9.3 and AGP 9.5.3, against Android `compileSdk` 37.2 with `minSdk` 17, on a JDK 17 toolchain. The Unicode data is pinned separately at 17.0.0 and does not move with the toolchain — see [ADR-0002](docs/knowledge/decisions/ADR-0002-generating-the-unicode-tables.md).
 
 ## 🤖 Guidance for coding agents
 

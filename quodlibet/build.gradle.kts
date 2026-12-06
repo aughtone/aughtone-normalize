@@ -20,18 +20,32 @@ kotlin {
 
     android {
         namespace = "io.github.aughtone.normalize.quodlibet"
-        compileSdk = libs.versions.android.compileSdk.get().toInt()
+        compileSdk {
+            version = release(libs.versions.android.compileSdk.get().toInt()) {
+                minorApiLevel = libs.versions.android.compileSdkMinor.get().toInt()
+            }
+        }
         minSdk = libs.versions.android.minSdk.get().toInt()
 
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_17)
         }
+
+        // Runs commonTest on Android as host tests. Without this AGP compiles the Android target and runs
+        // none of its tests, so the frozen byte-stability corpora - the suite's record of what every
+        // published policy produces - never ran on a published target at all.
+        withHostTest {}
     }
 
     // See: https://kotlinlang.org/docs/js-project-setup.html
+    //
+    // Deliberately no `generateTypeScriptDefinitions()`. Only `@JsExport`ed declarations reach a `.d.ts`, and
+    // nothing in this suite is exported, so the flag produced definitions for an empty surface - a published
+    // artifact advertising a TypeScript API that was never built. The target stays published for Kotlin/JS
+    // callers, who call the Kotlin API directly and need no export. Offering a TypeScript surface means
+    // choosing and exporting one, which is permanent public API rather than a build flag.
     js {
         browser {
-            generateTypeScriptDefinitions()
             webpackTask {
                 output.libraryTarget = "commonjs2"
             }
