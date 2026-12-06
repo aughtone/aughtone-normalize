@@ -117,7 +117,8 @@ object DefaultIgnorable {
      *
      * ```
      * for (hit in DefaultIgnorable.occurrencesIn(input)) {
-     *     report("U+%04X at index %d".format(hit.codePoint, hit.index))
+     *     val name = "U+" + hit.codePoint.toString(16).uppercase().padStart(4, '0')
+     *     report("$name at index ${hit.index}")
      * }
      * ```
      *
@@ -160,8 +161,8 @@ object DefaultIgnorable {
  *
  * @property index the UTF-16 index where the character starts. For a supplementary character this is the
  *   index of its leading surrogate, so `value.substring(index, index + unitCount)` is the character.
- * @property codePoint the full code point, never half a surrogate pair. Format it as `U+%04X` to name it
- *   the way Unicode does.
+ * @property codePoint the full code point, never half a surrogate pair. Unicode names it as `U+` followed by
+ *   at least four uppercase hex digits - `U+200B`, `U+E0020`.
  */
 data class DefaultIgnorableOccurrence(val index: Int, val codePoint: Int) {
 

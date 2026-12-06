@@ -23,7 +23,7 @@ description: >-
   io.github.aughtone.normalize:ubilibet.
 license: Apache-2.0
 metadata:
-  version: "0.0.6"
+  version: "0.0.7"
   repository: https://github.com/aughtone/aughtone-normalize
 ---
 
@@ -57,7 +57,7 @@ normalizeUsername(value, UsernamePolicy.Basic, listOf(ConfusablePolicy.SkeletonU
 ```kotlin
 if (DefaultIgnorable.isPresentIn(input)) {
     val hidden = DefaultIgnorable.occurrencesIn(input)
-    refuse(hidden.joinToString { "U+%04X at index ${it.index}".format(it.codePoint) })
+    refuse(hidden.joinToString { "U+" + it.codePoint.toString(16).uppercase().padStart(4, '0') + " at index ${it.index}" })
 }
 ```
 
@@ -92,6 +92,8 @@ Each hit pairs the code point with its UTF-16 index, so you can name what was fo
 **The public surface is seven declarations.** `normalizeSkeleton`, `ConfusablePolicy` (with `SkeletonU17`), `NormalizedSkeleton`, `ConfusableNormalizationError` and `ConfusablesPolicies` for the skeleton; `DefaultIgnorable` and `DefaultIgnorableOccurrence` for the invisible-character query. There is no `isConfusable(a, b)`, no `areConfusable`, no similarity score, and no `normalizeSkeletonOrNull`: comparing two skeletons for equality is the comparison, and it is yours to make. There is no strip or refuse operation for the ignorables either - that would mint a policy id, and the deletion is the thing you should not be doing.
 
 ## What moved, and what it used to be called
+
+**`DefaultIgnorable` is new in `0.0.7`.** Before it, nothing in this library exposed the invisible-character property: the data was pinned here, but used only inside the skeleton, so a caller had to carry its own copy of the ranges. There is no earlier name for it, and no strip or refuse operation was ever offered.
 
 **This module arrived in `0.0.2` and its policy id has never changed.** `skeleton.u17` is what it was called then and what it is called now, and its bytes have never moved.
 

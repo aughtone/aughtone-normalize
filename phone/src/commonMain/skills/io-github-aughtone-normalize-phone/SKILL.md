@@ -17,7 +17,7 @@ description: >-
   (io.github.aughtone.normalize:unicode).
 license: Apache-2.0
 metadata:
-  version: "0.0.6"
+  version: "0.0.7"
   repository: https://github.com/aughtone/aughtone-normalize
 ---
 
@@ -92,7 +92,7 @@ normalizePhoneWithExtension("+1 (212) 555-0123", "4", ExtensionPolicy.E164)
 
 ## What moved, and what it used to be called
 
-**After `0.0.6`, which numbers a policy accepts follows libphonenumber metadata 9.0.45, and no id, version or byte changed with it.** A number in a range a region has since retired is refused by a strict policy where `0.0.6` accepted it, and the trailing-group guard can stop firing for the same reason, so a lenient policy can accept input `0.0.6` refused as ambiguous — `+263 1312345-6` becomes `+26313123456`. Nothing about the call changes, so the compiler shows nothing; the difference is in which inputs come back as a failure.
+**In `0.0.7`, which numbers a policy accepts follows libphonenumber metadata 9.0.45, and no id, version or byte changed with it.** A number in a range a region has since retired is refused by a strict policy where `0.0.6` accepted it, and the trailing-group guard can stop firing for the same reason, so a lenient policy can accept input `0.0.6` refused as ambiguous — `+263 1312345-6` becomes `+26313123456`. Nothing about the call changes, so the compiler shows nothing; the difference is in which inputs come back as a failure.
 
 **`ExtensionNotSupported` is now `PostDialNotSupported` in `0.0.6`, and `#`, `,` and `;` no longer introduce an extension.** Same characters, same refusal from `normalizePhone` — but the name says post-dial, the message reads `phone: post-dial marker at index 7 (U+0023)`, and `normalizePhoneWithExtension` now refuses them too instead of returning the digits after one as an extension. A `catch`/`is` on the old class name will not compile; a stored `phone.extension` token minted from `+1 212 555 0123,4` was never an extension and cannot be re-derived. A dangling `#` or `,` also refuses again, where `0.0.5` returned the number with a null extension. The two-argument `normalizePhoneWithExtension(number, extension, policy)` arrives in the same change for callers who hold the pieces apart.
 
