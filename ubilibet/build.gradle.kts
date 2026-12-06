@@ -89,6 +89,12 @@ kotlin {
     linuxX64()
     linuxArm64()
 
+    // Native Windows. Nothing here touches a process, a path, a pipe or a terminal - the suite is
+    // frozen tables and pure stdlib over them, with no `expect`/`actual` and no source set but
+    // `commonMain` - so none of what usually fails to port from POSIX to Windows applies. Tests
+    // compile and link here but can only be executed on Windows itself.
+    mingwX64()
+
     // Native macOS, for command-line tools and native desktop apps. The code is all common, so the
     // target needs nothing of its own.
     macosArm64()
