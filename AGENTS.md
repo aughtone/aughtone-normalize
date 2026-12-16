@@ -72,4 +72,5 @@ The documentation layout is described in [docs/README.md](docs/README.md); read 
 - **No embedded skill files.** Do not add `*.ai-skill.md`,
   `META-INF/ai-skills/` or `META-INF/agents/skills/` to this repo, and do
   not scan dependencies for them.
+- **Each published module's dependency skill is the exception, and is required.** It lives at `<module>/src/commonMain/skills/<name>/SKILL.md` and the `subprojects` block in the root `build.gradle.kts` ships it in every sources jar. [Adding a Normalizer](docs/knowledge/guides/DOC-0004-adding-a-normalizer.md#ship-its-agent-skill) says how to name it and how to check that it shipped.
 - **Update Docs**: File knowledge in the right section of `docs/knowledge/` — each section's `README.md` says what belongs there, and [docs/README.md](docs/README.md) explains the model. Never record work status in a document.
