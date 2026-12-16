@@ -3,7 +3,7 @@
 DOC-0006 · 2026-09-11
 Keywords: new Unicode version, update Unicode data, regenerate tables, UCD checksum failed, material change, ucd-generator, verifyUnicodeTables failed, how do I move to Unicode 18
 
-How to move the suite to a new Unicode release, and what to do when the generator refuses. The decision behind all of this — generate from the public data rather than vendor someone's implementation — is [ADR-0002](Decisions-ADR-0002-Generating-The-Unicode-Tables).
+How to move the suite to a new Unicode release, and what to do when the generator refuses. The decision behind all of this — generate from the public data rather than vendor someone's implementation — is [ADR-0002](Decisions-Generating-The-Unicode-Tables).
 
 ## What is checked in, and why
 
