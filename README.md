@@ -43,12 +43,27 @@ Four more things move in `0.0.4`, and only the first changes bytes. **Whitespace
 
 **Moving from `0.0.6`?** Nothing you call changes and **no canonical bytes do**, but **which phone numbers a policy accepts can**. The libphonenumber metadata moves to 9.0.45, and validity is part of what `:phone` asks: a number in a range a region has since retired is now refused by a strict policy where it used to be accepted, and the trailing-group guard can stop firing for the same reason, so a lenient policy can accept input it used to refuse as an ambiguous extension — `+263 1312345-6` is now `+26313123456`. Every token you already stored is still correct and still matches, which is why no policy version moves. If you store tokens derived from raw phone input, prefer the strict policies and re-check anything you re-read. Everything else in `0.0.7` is additive: a public `DefaultIgnorable` query in `:confusables` for finding invisible characters, and a Windows native target, `mingwX64`, in every module.
 
+**Moving from `0.0.7`?** Every text policy is now idempotent - normalizing a normalized value returns it unchanged - and fixing that changes some ids and, for a narrow set of inputs, some bytes:
+
+- **Some text policy ids change.** A text policy that combines a space rule with `nfkc`, `nfkd` or `removeMarks`, or a case rule with `nfkc` or `nfkd`, gets a new id, because its rules now run in a different order: `text.u17:space.trimmed:nfkc` is now `text.u17:nfkc:space.trimmed`. **Keep the id you stored.** Every id `0.0.7` could produce still resolves to exactly the bytes it was derived under. Normalize new values under the new id, and never rewrite a stored id into the new spelling.
+- **Some outputs change under an unchanged id,** only for input whose old output was not idempotent: a combining mark between Hangul jamo, marks separated by a deleted character, or a precomposed letter with no simple case mapping under a case rule and a removal rule.
+- **A few inputs are now refused:**
+  - `removeSpace()` with `keepAlnumSpaced()`;
+  - a URL host holding a colon outside an IPv6 literal;
+  - a phone number with its national prefix written twice, such as `+43 001 58058-0`.
+
+  No accepted URL's or number's bytes change.
+- **The IPv6 policies with `ipv4.mapped` or `ipv4.nat64` now accept the dotted quad they write.**
+- **A text policy with more than one rule takes about twice as long,** because it confirms its result is stable. [#61](https://github.com/aughtone/aughtone-normalize/issues/61) tracks getting that back.
+
+New in this release: `nfkc.casefold`, the search key `SearchFoldedU17`, and `UnicodeScript`. See the changelog for the rest.
+
 ```kotlin
 // build.gradle.kts
 kotlin {
     sourceSets {
         commonMain.dependencies {
-            implementation("io.github.aughtone.normalize:quodlibet:0.0.7")
+            implementation("io.github.aughtone.normalize:quodlibet:0.0.8")
         }
     }
 }
@@ -59,7 +74,7 @@ Or with a version catalog:
 ```toml
 # gradle/libs.versions.toml
 [versions]
-aughtone-normalize = "0.0.7"
+aughtone-normalize = "0.0.8"
 
 [libraries]
 aughtone-normalize-quodlibet = { module = "io.github.aughtone.normalize:quodlibet", version.ref = "aughtone-normalize" }

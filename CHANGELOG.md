@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## [Unreleased]
 
+## [0.0.8] - 2026-12-16
+
 ### Breaking
 
 - **Every text policy is now idempotent, which changes the id - and for some inputs the bytes - of the configurations that were not** ([ADR-0005](docs/knowledge/decisions/ADR-0005-making-every-text-policy-idempotent.md)). `normalizeText` promised that normalizing a normalized value returns it unchanged. Up to `0.0.7` that was false whenever a rule undid one that ran before it. Measured over every code point:
@@ -188,7 +190,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - **Multiplatform targets**: published for JVM, Android, iOS (`arm64`, `x64`, `simulatorArm64`), JS (browser), wasmJs (browser) and Linux x64. The same test suite runs on each, so the canonical form is verified identical across them rather than assumed.
 - **Shared `Normalized` contract (`:common`)**: the `Normalized` interface (`canonical`, `policyId`, `policyVersion`) is the common result shape every normalizer in the suite reports, so a derived hash can always be stored beside the policy identity that produced it.
 
-[Unreleased]: https://github.com/aughtone/aughtone-normalize/compare/v0.0.7...HEAD
+[Unreleased]: https://github.com/aughtone/aughtone-normalize/compare/v0.0.8...HEAD
+[0.0.8]: https://github.com/aughtone/aughtone-normalize/compare/v0.0.7...v0.0.8
 [0.0.7]: https://github.com/aughtone/aughtone-normalize/compare/v0.0.6...v0.0.7
 [0.0.6]: https://github.com/aughtone/aughtone-normalize/compare/v0.0.5...v0.0.6
 [0.0.5]: https://github.com/aughtone/aughtone-normalize/compare/v0.0.4...v0.0.5

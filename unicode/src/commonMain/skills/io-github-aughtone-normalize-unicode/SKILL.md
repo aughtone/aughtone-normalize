@@ -17,7 +17,7 @@ description: >-
   io.github.aughtone.normalize:ubilibet.
 license: Apache-2.0
 metadata:
-  version: "0.0.7"
+  version: "0.0.8"
   repository: https://github.com/aughtone/aughtone-normalize
 ---
 
@@ -55,9 +55,11 @@ TextPolicy(UnicodeRelease.U17) { unicode { trim() }; ascii { lowercase() } }
 
 ```kotlin
 val searchKey = TextPolicy(UnicodeRelease.U17) {
-    unicode { trim(); casefold(); nfd(); removeMarks(); keepAlnumSpaced() }
-}   // text.u17:space.trimmed:case.folded:nfd:mark.removed:alnum.only.spaced
+    unicode { casefold(); nfd(); removeMarks(); trim(); keepAlnumSpaced() }
+}   // text.u17:case.folded:nfd:mark.removed:space.trimmed:alnum.only.spaced
 ```
+
+`trim()` runs after `removeMarks()` here, because removing a mark can leave a space at either end. Write it there so the code reads in the order it runs, and expect the id to list it there. For a full search key across scripts, `TextPolicy.SearchFoldedU17` keeps the vowel signs `removeMarks()` would delete.
 
 `keepAlnum()` and `keepAlnumSpaced()` are alternatives, so a policy picks one: deleting turns `Hello, World` into `helloworld` because the boundary was in the punctuation, and the spacing variant turns it into `hello world`. A format character or an unassigned code point is deleted by both, because standing a space where something invisible was invents a boundary nobody typed.
 
