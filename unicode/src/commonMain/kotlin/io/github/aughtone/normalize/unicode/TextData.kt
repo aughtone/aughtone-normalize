@@ -53,6 +53,14 @@ internal object TextData {
         RangeTable.decode(TextTables.generalCategories)
     }
 
+    /**
+     * NFKC_Casefold for every code point it changes, as the UCD derives it. A code point outside every
+     * range maps to itself; one whose range carries an empty mapping is removed.
+     */
+    private val nfkcCasefolding: RangeTable by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        RangeTable.decode(TextTables.nfkcCasefold)
+    }
+
     /** True if [codePoint] has the White_Space property. */
     fun isWhiteSpace(codePoint: Int): Boolean = whiteSpace.valueAt(codePoint) != null
 
@@ -61,6 +69,17 @@ internal object TextData {
 
     /** The full case folding of [codePoint], or `null` if it folds to itself. */
     fun caseFold(codePoint: Int): IntArray? = caseFolding[codePoint]
+
+    /**
+     * The NFKC_Casefold mapping of [codePoint]: `null` if it maps to itself, and an empty array if the
+     * property removes it.
+     */
+    fun nfkcCasefold(codePoint: Int): IntArray? {
+        val mapping = nfkcCasefolding.valueAt(codePoint) ?: return null
+        if (mapping.isEmpty()) return IntArray(0)
+        val parts = mapping.split(' ')
+        return IntArray(parts.size) { parts[it].toInt(16) }
+    }
 
     /** The simple lowercase mapping of [codePoint], or `null` if it has none. */
     fun lowercase(codePoint: Int): IntArray? = simpleLowercase[codePoint]

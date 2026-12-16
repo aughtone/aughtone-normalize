@@ -76,6 +76,11 @@ fun normalizeUrl(value: String, policy: UrlPolicy): Outcome<NormalizedUrl> = run
         val portSeparator = authority.lastIndexOf(':')
         val hostText = if (portSeparator >= 0) authority.substring(0, portSeparator) else authority
         val portText = if (portSeparator >= 0) authority.substring(portSeparator + 1) else ""
+        // Outside an IPv6 literal a colon in the authority is the port separator and nothing else, so a
+        // host still holding one is two hosts or a host and a port run together. The lenient domain policy
+        // allows a colon in a name, but a URL written with one would read back with a different host and
+        // port - `http://a:b:80/` would become `http://a:b/`, which is refused - so it is refused here.
+        if (':' in hostText) throw UrlNormalizationError.InvalidHost()
 
         // A host that is an address rather than a name takes a different path: this normalizer accepts
         // the one unambiguous spelling and refuses the rest, because rewriting an address means choosing
@@ -289,7 +294,10 @@ sealed class UrlNormalizationError(message: String) : Exception(message) {
     /** No scheme, or one that is not a scheme. A relative reference has no canonical form on its own. */
     class MissingScheme : UrlNormalizationError("url: missing or invalid scheme")
 
-    /** The host is not a hostname this suite can normalize. */
+    /**
+     * The host is not a hostname this suite can normalize, or it holds a colon outside an IPv6 literal,
+     * which in a URL can only be the port separator - refused since `0.0.8`, even under the lenient policy.
+     */
     class InvalidHost : UrlNormalizationError("url: invalid host")
 
     /** An IPv6 literal or other non-hostname authority, which this module does not normalize. */

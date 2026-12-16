@@ -86,6 +86,8 @@ when (QuodlibetPolicies.comparability(idA, versionA, idB, versionB).getOrThrow()
 
 ## What moved, and what it used to be called
 
+**In `0.0.8` the IPv6 policies with `ipv4.mapped` or `ipv4.nat64` accept the canonical dotted quad they write.** `192.0.2.5` used to be refused as `NotIpv6`, so normalizing a stored value again failed. Nothing they accepted before changes. **`uuid.hex:bytes.guid` is the one policy whose output must not be fed back to it:** it reads its input as a Windows byte dump, so re-normalize a stored UUID under `uuid.hex`. **Symptom:** a stored GUID that changes every time it is normalized again.
+
 **Behaviour changed silently in `0.0.4` in one place.** Whitespace is now trimmed from both ends of an email address and a username using a frozen list of Unicode whitespace **and invisible format characters** — `U+00A0`, `U+202F`, `U+2000`–`U+200A`, `U+3000`, and `U+200B`, `U+2060`, `U+FEFF` among them — where `0.0.3` trimmed only the ASCII set. An address carrying a leading no-break space or a byte-order mark used to keep it inside the canonical and now does not, so **its bytes changed**. Same signature, same policy id, different output for that input.
 
 **Every policy id was renamed in `0.0.4`, and no canonical bytes changed with it.** Links join with `:` instead of `+`, and no link name contains a hyphen. `email.byte-stable+subaddressed` is now `email`; `ipv4.dotted-quad+block-24` is now `ipv4.quad.dotted:block.24`. A `0.0.3` id **no longer resolves** — it fails rather than aliasing.

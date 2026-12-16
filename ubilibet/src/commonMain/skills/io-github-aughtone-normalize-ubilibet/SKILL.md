@@ -87,6 +87,8 @@ toUnicodeDomain(value, DomainPolicy.AsciiU17).onSuccess { domain ->
 
 ## What moved, and what it used to be called
 
+**In `0.0.8` a URL host holding a colon outside an IPv6 literal is refused as `InvalidHost`, under the lenient policy too.** The lenient domain rules allow `:` in a name, but in a URL it can only be the port separator. `http://a:b:80/` used to become `http://a:b/`, which the same policy then refused. Nothing else changes.
+
 **Every policy id was respelled in `0.0.4`, and no canonical bytes changed with it.** Links join with `:` instead of `+`: `domain.ascii.u17+lenient` is now `domain.ascii.u17:lenient`, and `url.rfc3986+domain.ascii.u17+lenient` is now `url.rfc3986:domain.ascii.u17:lenient`. A `0.0.3` id is refused rather than aliased.
 
 **`email.domain` never shipped.** A domain identity of that name was built and withdrawn before release, because a domain taken out of an address is a domain: `normalizeEmailParts` in `io.github.aughtone.normalize:quodlibet` returns the address's domain under **this** module's `domain.ascii.u17`, the same identity a domain read from a URL or a block list carries. If you are holding a reference to `email.domain`, it is from an unreleased build.

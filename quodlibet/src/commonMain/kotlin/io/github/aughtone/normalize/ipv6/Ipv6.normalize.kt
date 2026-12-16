@@ -6,7 +6,10 @@ import io.github.aughtone.normalize.common.Normalized
 import io.github.aughtone.normalize.common.Policy
 import io.github.aughtone.normalize.common.PolicyId
 import io.github.aughtone.normalize.common.PolicyLink
+import io.github.aughtone.normalize.ipv4.Ipv4NormalizationError
+import io.github.aughtone.normalize.ipv4.Ipv4Policy
 import io.github.aughtone.normalize.ipv4.formatIpv4
+import io.github.aughtone.normalize.ipv4.parseAddress
 import io.github.aughtone.normalize.quodlibet.IpForms
 import io.github.aughtone.types.outcome.Outcome
 import io.github.aughtone.types.outcome.getOrElse
@@ -50,8 +53,24 @@ internal sealed class Ipv6Reading {
     }
 }
 
-/** Read one address under this policy's modes. */
+/**
+ * Read one address under this policy's modes.
+ *
+ * A policy that folds IPv4 out also accepts the IPv4 address it writes, in canonical dotted-quad form, so
+ * its own output normalizes back to itself: `::ffff:192.0.2.5` and `192.0.2.5` are the same text under
+ * `ipv4.mapped`, and before `0.0.8` the second was refused. Only the canonical dotted quad is read, as
+ * `ipv4.quad.dotted` reads it - `010.0.0.1` names a different address under other readings, and an IPv6
+ * policy has no standing to pick one.
+ */
 internal fun Ipv6Policy.readAddress(value: String): Ipv6Reading {
+    if ((unmap || nat64) && ':' !in value && '%' !in value) {
+        val address = try {
+            Ipv4Policy.DottedQuad.parseAddress(value)
+        } catch (refused: Ipv4NormalizationError) {
+            throw Ipv6NormalizationError.NotIpv6()
+        }
+        return Ipv6Reading.V4(address)
+    }
     val (fields, zoneId) = readFields(value)
     val ipv4 = embeddedIpv4(fields) ?: return Ipv6Reading.V6(fields, zoneId)
     // A zone names an IPv6 interface; an address folded out to IPv4 has nowhere to put one.
@@ -208,12 +227,17 @@ internal fun IntArray.isNat64(): Boolean =
  *
  * - [unmap] writes an IPv4-mapped address (`::ffff:0:0/96`) as its IPv4 address, so `::ffff:192.0.2.5`
  *   and `192.0.2.5` are the same text. The obsolete IPv4-compatible form `::192.0.2.5` is not unmapped.
+ *   It also accepts `192.0.2.5` itself, so its output normalizes back to itself.
  * - [nat64] does the same for the well-known NAT64 prefix `64:ff9b::/96`. It is separate from [unmap]
  *   because a NAT64 address is a translated path to an IPv4 host, not the same host.
  * - [zone] keeps a zone identifier, `fe80::1%eth0`, verbatim. A zone names an interface on one machine,
  *   so a value carrying one only means something on that machine.
  *
  * Modes combine, and always render in that order: `ipv6.rfc5952:ipv4.mapped:ipv4.nat64:zone.kept`.
+ *
+ * A policy with [unmap] or [nat64] accepts a canonical dotted-quad IPv4 address as well as an IPv6 one,
+ * because that is what it writes for a folded address. Without that, normalizing its own output again was
+ * refused. Accepted since `0.0.8`.
  */
 class Ipv6Policy internal constructor(
     internal val unmap: Boolean = false,
@@ -304,7 +328,11 @@ sealed class Ipv6NormalizationError(message: String) : Exception(message) {
     /** A prefix length describes a network, not an address. */
     class PrefixLength : Ipv6NormalizationError("ipv6: prefix length")
 
-    /** No colon at all: an IPv4 address is a different address family, and widening it is a guess. */
+    /**
+     * No colon at all: an IPv4 address is a different address family, and widening it is a guess. Under a
+     * policy with `ipv4.mapped` or `ipv4.nat64`, a canonical dotted quad is accepted instead, because that
+     * is what those policies write, and anything else without a colon is still refused with this.
+     */
     class NotIpv6 : Ipv6NormalizationError("ipv6: not an IPv6 address")
 
     /** Not a well-formed address: wrong field count, two `::`, or a field out of range. */

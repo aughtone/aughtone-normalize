@@ -79,6 +79,7 @@ class UcdSource(private val directory: File) {
         val controls = sortedSetOf<Int>()
         val simpleUppercase = LinkedHashMap<Int, Int>()
         val simpleLowercase = LinkedHashMap<Int, Int>()
+        val decimalDigits = java.util.TreeMap<Int, Int>()
         val categories = mutableListOf<RangeEntry>()
         var rangeStart: Pair<Int, String>? = null
 
@@ -120,6 +121,10 @@ class UcdSource(private val directory: File) {
             fields.getOrNull(12)?.takeIf { it.isNotEmpty() }?.let { simpleUppercase[codePoint] = it.toInt(16) }
             fields.getOrNull(13)?.takeIf { it.isNotEmpty() }?.let { simpleLowercase[codePoint] = it.toInt(16) }
 
+            // Numeric_Type=Decimal, which is exactly General_Category Nd, with its value. No decimal digit
+            // lives inside a First/Last range, so skipping those loses nothing here either.
+            fields.getOrNull(6)?.takeIf { it.isNotEmpty() }?.let { decimalDigits[codePoint] = it.toInt() }
+
             val ccc = fields[3].toInt()
             if (ccc != 0) combiningClasses[codePoint] = ccc
 
@@ -143,6 +148,7 @@ class UcdSource(private val directory: File) {
             simpleUppercase,
             simpleLowercase,
             coalesce(categories.sortedBy { it.first }),
+            decimalDigits,
         )
     }
 
@@ -185,6 +191,91 @@ class UcdSource(private val directory: File) {
         }
         require(exclusions.isNotEmpty()) { "no Full_Composition_Exclusion entries found: wrong file?" }
         return exclusions
+    }
+
+    /**
+     * The Script property's aliases from `PropertyValueAliases.txt`: each four-letter ISO 15924 short name
+     * mapped to the long name `Scripts.txt` uses. `ScriptExtensions.txt` spells scripts by their short names,
+     * so this is what lets both properties answer in one spelling.
+     */
+    fun readScriptAliases(): Map<String, String> {
+        val aliases = java.util.TreeMap<String, String>()
+        File(directory, "PropertyValueAliases.txt").forEachLine { raw ->
+            val fields = raw.substringBefore('#').split(';').map { it.trim() }
+            if (fields.size < 3 || fields[0] != "sc") return@forEachLine
+            aliases[fields[1]] = fields[2]
+        }
+        require(aliases.isNotEmpty()) { "no Script aliases found: wrong file?" }
+        return aliases
+    }
+
+    /**
+     * Read the collation elements of every single code point from `allkeys.txt`, the Default Unicode
+     * Collation Element Table (DUCET) of UTS #10. Multi-code-point lines are contractions and are skipped:
+     * a fold here maps one code point, never a sequence. Each element is its primary, secondary and
+     * tertiary weight, and whether it is variable (`*`), which is how punctuation is marked.
+     */
+    fun readCollationElements(): Map<Int, List<CollationElement>> {
+        val elements = HashMap<Int, List<CollationElement>>()
+        val pattern = Regex("""\[([.*])([0-9A-F]+)\.([0-9A-F]+)\.([0-9A-F]+)]""")
+        File(directory, "allkeys.txt").forEachLine { raw ->
+            val line = raw.substringBefore('#').trim()
+            if (line.isEmpty() || line.startsWith("@")) return@forEachLine
+            val key = line.substringBefore(';').trim().split(' ').filter { it.isNotEmpty() }
+            if (key.size != 1) return@forEachLine
+            elements[key.single().toInt(16)] = pattern.findAll(line.substringAfter(';')).map { match ->
+                CollationElement(
+                    variable = match.groupValues[1] == "*",
+                    primary = match.groupValues[2].toInt(16),
+                    secondary = match.groupValues[3].toInt(16),
+                    tertiary = match.groupValues[4].toInt(16),
+                )
+            }.toList()
+        }
+        require(elements.size > 30_000) { "only ${elements.size} collation entries: wrong file?" }
+        return elements
+    }
+
+    /** Read the Script property from `Scripts.txt`, as ranges carrying each script's long name. */
+    fun readScripts(): List<RangeEntry> = readRanges("Scripts.txt") { fields -> fields[1] }
+        .also { require(it.isNotEmpty()) { "no Script entries found: wrong file?" } }
+
+    /**
+     * Read Script_Extensions from `ScriptExtensions.txt`, as ranges carrying the long names of the scripts,
+     * space-separated in the file's order. A code point the file does not list has the extensions set
+     * holding only its own Script, which is the file's `@missing` rule and is applied where it is read.
+     */
+    fun readScriptExtensions(aliases: Map<String, String>): List<RangeEntry> =
+        readRanges("ScriptExtensions.txt") { fields ->
+            fields[1].split(' ').filter { it.isNotEmpty() }.joinToString(" ") { short ->
+                aliases[short] ?: error("ScriptExtensions.txt names `$short`, which PropertyValueAliases.txt does not")
+            }
+        }.also { require(it.isNotEmpty()) { "no Script_Extensions entries found: wrong file?" } }
+
+    /**
+     * Read the NFKC_Casefold (NFKC_CF) mapping from `DerivedNormalizationProps.txt`, one range per line
+     * as the file publishes it, each carrying its mapping as space-separated lowercase hexadecimal.
+     *
+     * Read as the UCD derives it rather than rebuilt from case folding, NFKC and Default_Ignorable_Code_Point
+     * here: the property is defined as the closure of those three, repeated until stable, and a second
+     * derivation that disagreed with the published one would be wrong by definition. An empty mapping
+     * is a code point the property removes - every default-ignorable one. A code point the file does not
+     * list maps to itself.
+     */
+    fun readNfkcCasefold(): List<RangeEntry> {
+        val entries = mutableListOf<RangeEntry>()
+        File(directory, "DerivedNormalizationProps.txt").forEachLine { raw ->
+            val line = raw.substringBefore('#').trim()
+            if (line.isEmpty() || line.startsWith("@")) return@forEachLine
+            val fields = line.split(';').map { it.trim() }
+            if (fields.size < 2 || fields[1] != "NFKC_CF") return@forEachLine
+            val mapping = fields.getOrElse(2) { "" }.split(' ').filter { it.isNotEmpty() }
+                .joinToString(" ") { hex(it.toInt(16)) }
+            val range = parseCodePointRange(fields[0])
+            entries += RangeEntry(range.first, range.last, mapping)
+        }
+        require(entries.isNotEmpty()) { "no NFKC_CF entries found: wrong file?" }
+        return entries.sortedBy { it.first }
     }
 
     /**
@@ -411,7 +502,12 @@ class UnicodeData(
      * is unassigned, which is a meaningful answer rather than a gap in the table.
      */
     val categories: List<RangeEntry>,
+    /** Every decimal digit - Numeric_Type=Decimal, General_Category Nd - and its value. */
+    val decimalDigits: Map<Int, Int>,
 )
+
+/** One collation element from the DUCET: its three weights, and whether it is variable. */
+data class CollationElement(val variable: Boolean, val primary: Int, val secondary: Int, val tertiary: Int)
 
 /** A code point range carrying one property value, as the derived property files publish them. */
 class RangeEntry(val first: Int, val last: Int, val value: String)

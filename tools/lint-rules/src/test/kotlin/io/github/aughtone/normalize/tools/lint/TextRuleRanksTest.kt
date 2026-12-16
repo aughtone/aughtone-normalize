@@ -34,6 +34,12 @@ class TextRuleRanksTest {
         "nfd" to { unicode { nfd() } },
         "nfkc" to { unicode { nfkc() } },
         "nfkd" to { unicode { nfkd() } },
+        "nfkcCasefold" to { unicode { nfkcCasefold() } },
+        "removeDiacritics" to { unicode { removeDiacritics() } },
+        "removeKanaVoicing" to { unicode { removeKanaVoicing() } },
+        "foldDashes" to { unicode { foldDashes() } },
+        "foldDigits" to { unicode { foldDigits() } },
+        "foldLetters" to { unicode { foldLetters() } },
         "removeMarks" to { unicode { removeMarks() } },
         "keepAlnum" to { unicode { keepAlnum() } },
         "keepAlnumSpaced" to { unicode { keepAlnumSpaced() } },
@@ -77,11 +83,16 @@ class TextRuleRanksTest {
                         writeSecond()
                     }
                 } catch (refused: TextPolicyError.ContradictoryRules) {
-                    if (firstRank != secondRank) fail("$first, $second: the runtime refuses a pair the table ranks apart")
+                    if (firstRank != secondRank && setOf(first, second) !in TextRuleRanks.refusedPairs) {
+                        fail("$first, $second: the runtime refuses a pair the table allows")
+                    }
                     continue
                 }
                 if (firstRank == secondRank) fail("$first, $second: the table ranks them together, the runtime allows both")
-                assertEquals("$first then $second", firstRank > secondRank, built.warnings.isNotEmpty())
+                if (setOf(first, second) in TextRuleRanks.refusedPairs) fail("$first, $second: the table refuses a pair the runtime allows")
+                val written = listOf(first, second)
+                val outOfOrder = TextRuleRanks.position(first, written) > TextRuleRanks.position(second, written)
+                assertEquals("$first then $second", outOfOrder, built.warnings.isNotEmpty())
             }
         }
     }

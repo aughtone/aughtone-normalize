@@ -57,9 +57,22 @@ fun main(args: Array<String>) {
     val simpleLowercase = mappingTable("simple-lowercase", Family.Text, unicodeData.simpleLowercase.mapValues { listOf(it.value) })
     val simpleUppercase = mappingTable("simple-uppercase", Family.Text, unicodeData.simpleUppercase.mapValues { listOf(it.value) })
     val generalCategories = rangeTable("general-categories", Family.Text, unicodeData.categories)
+    val nfkcCasefold = rangeTable("nfkc-casefold", Family.Text, source.readNfkcCasefold())
+    val scriptAliases = source.readScriptAliases()
+    val scripts = rangeTable("scripts", Family.Property, coalesceRuns(source.readScripts()))
+    val scriptExtensions = rangeTable("script-extensions", Family.Property, coalesceRuns(source.readScriptExtensions(scriptAliases)))
+    val scriptNames = Table("script-aliases", Family.Property, scriptAliases.entries.associate { (short, long) -> short to ":$long" })
+    val scriptTables = listOf(scripts, scriptExtensions, scriptNames)
+    val search = Search(source, unicodeData)
+    val searchTables = listOf(
+        rangeTable("diacritics", Family.Text, search.diacritics()),
+        Table("dashes", Family.Text, search.dashes().associate { hex(it) to "" }),
+        Table("decimal-digits", Family.Text, search.decimalDigits().toSortedMap().entries.associate { (codePoint, value) -> hex(codePoint) to ":$value" }),
+        mappingTable("letter-folds", Family.Text, search.letterFolds(source.readScripts())),
+    )
     verifyCategoriesAgreeWithTheFrozenSets(unicodeData)
-    val text = listOf(whiteSpace, controls, caseFolding, simpleLowercase, simpleUppercase, generalCategories)
-    val tables = normalization + listOf(bidiClasses, idnaMappings, joiningTypes, marks, confusables, defaultIgnorable, brackets, mirroring) + text
+    val text = listOf(whiteSpace, controls, caseFolding, simpleLowercase, simpleUppercase, generalCategories, nfkcCasefold)
+    val tables = normalization + listOf(bidiClasses, idnaMappings, joiningTypes, marks, confusables, defaultIgnorable, brackets, mirroring) + text + scriptTables + searchTables
 
     val baselineDirectory = File(ucdDirectory, "baseline")
     val diffs = tables.map { table ->
@@ -128,15 +141,54 @@ fun main(args: Array<String>) {
                 |/**
                 | * The frozen data behind the configurable text rules for Unicode ${source.version}: the White_Space
                 | * and control (General_Category Cc) code points, full case folding (statuses C and F), and the
-                | * simple one-to-one case mappings, and General_Category for every assigned code point.
+                | * simple one-to-one case mappings, General_Category for every assigned code point, and the
+                | * NFKC_Casefold mapping.
                 | *
                 | * Membership tables are ranges `first-last:y` or bare code points, the category table is
                 | * `first-last:Xx` carrying the two-letter category as the UCD spells it, and mappings are
                 | * `codepoint>mapping`. Entries are joined by `;`. A code point no category range covers is
                 | * unassigned, which the rules that read the table treat as an answer rather than a gap.
+                | * NFKC_Casefold is ranges `first-last:mapping`, the mapping space-separated and empty for a
+                | * code point the property removes; a code point no range covers maps to itself.
                 | */
                 """.trimMargin(),
                 text.map { it.name to it.encode() },
+            ),
+        )
+        put(
+            generated(root, "unicode", "commonMain", "ScriptTables.kt"),
+            Emit.encodedObject(
+                source.version, "io.github.aughtone.normalize.unicode.generated", "ScriptTables",
+                """
+                |/**
+                | * The Script and Script_Extensions properties for Unicode ${source.version}, behind the
+                | * `UnicodeScript` query - see ADR-0004.
+                | *
+                | * `scripts` and `scriptExtensions` are ranges `first-last:value`, the value a script's long name
+                | * as `Scripts.txt` spells it, or for extensions several of them space-separated. A code point no
+                | * `scripts` range covers is `Unknown`; one no `scriptExtensions` range covers has its own Script as
+                | * its only extension. `scriptAliases` maps each ISO 15924 short name to its long name, `short:long`.
+                | * Entries are joined by `;`.
+                | */
+                """.trimMargin(),
+                scriptTables.map { it.name to it.encode() },
+            ),
+        )
+        put(
+            generated(root, "unicode", "commonMain", "SearchTables.kt"),
+            Emit.encodedObject(
+                source.version, "io.github.aughtone.normalize.unicode.generated", "SearchTables",
+                """
+                |/**
+                | * The data behind the search-folding text rules for Unicode ${source.version}, all derived from
+                | * pinned Unicode data - see ADR-0006. `diacritics` is the `Diacritic` property as ranges
+                | * `first-last:y`; `dashes` is `Dash` and `Pd` less U+2053 SWUNG DASH, bare code points;
+                | * `decimalDigits` is every Numeric_Type=Decimal character, `codepoint:value`; `letterFolds` maps a
+                | * letter with no decomposition to the letters the DUCET equates it with at primary strength,
+                | * within its own script, `codepoint>mapping`. Entries are joined by `;`.
+                | */
+                """.trimMargin(),
+                searchTables.map { it.name to it.encode() },
             ),
         )
         put(
@@ -246,6 +298,20 @@ fun main(args: Array<String>) {
         file.writeText(content)
         println("ucd-generator: wrote ${file.relativeTo(root)} (${content.length} chars)")
     }
+}
+
+/** Merge adjacent ranges that carry the same value, so a run of one script is one range. */
+private fun coalesceRuns(entries: List<RangeEntry>): List<RangeEntry> {
+    val merged = mutableListOf<RangeEntry>()
+    for (entry in entries.sortedBy { it.first }) {
+        val last = merged.lastOrNull()
+        if (last != null && last.value == entry.value && last.last + 1 == entry.first) {
+            merged[merged.lastIndex] = RangeEntry(last.first, entry.last, last.value)
+        } else {
+            merged += entry
+        }
+    }
+    return merged
 }
 
 /** Where a generated file lives: always a `generated` package inside the module that carries it. */
