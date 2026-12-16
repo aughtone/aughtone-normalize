@@ -149,8 +149,21 @@ fun normalizePhone(value: String, policy: PhonePolicy): Outcome<NormalizedPhone>
         throw PhoneNormalizationError.NotValidForRegion()
     }
 
+    // The E.164 form has to read back as itself, or normalizing the result again gives a different number.
+    // It does not when the input carried its national prefix twice: `+43 001 58058-0` parses, with one
+    // trunk `0` stripped, to `+4301580580`, which a second parse strips again to `+431580580`. That input
+    // names no number the metadata knows - a strict policy already refuses it as invalid - and a lenient
+    // one has to refuse it too rather than issue a token that changes on re-normalization.
+    val canonical = parsed.formatToE164()
+    val reread = try {
+        PhoneNumberUtil.parse(canonical, region).formatToE164()
+    } catch (failure: PhoneNumberUtil.NumberParseException) {
+        null
+    }
+    if (reread != canonical) throw PhoneNormalizationError.NotValidForRegion()
+
     NormalizedPhone(
-        canonical = parsed.formatToE164(),
+        canonical = canonical,
         policyId = policy.id,
         policyVersion = policy.version,
     )
@@ -310,7 +323,11 @@ sealed class PhoneNormalizationError(message: String) : Exception(message) {
     /** The parser could not read the input as a number at all. */
     class NotANumber : PhoneNormalizationError("phone: not a number")
 
-    /** Parsed, but the metadata says no such number exists in that region. */
+    /**
+     * Parsed, but the metadata says no such number exists in that region. Since `0.0.8` also what every
+     * policy, lenient included, reports for input whose E.164 form would read back as a different number -
+     * a national prefix written twice, as in `+43 001 58058-0`.
+     */
     class NotValidForRegion : PhoneNormalizationError("phone: not valid for its region")
 
     /**

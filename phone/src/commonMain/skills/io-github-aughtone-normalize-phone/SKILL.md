@@ -17,7 +17,7 @@ description: >-
   (io.github.aughtone.normalize:unicode).
 license: Apache-2.0
 metadata:
-  version: "0.0.7"
+  version: "0.0.8"
   repository: https://github.com/aughtone/aughtone-normalize
 ---
 
@@ -91,6 +91,8 @@ normalizePhoneWithExtension("+1 (212) 555-0123", "4", ExtensionPolicy.E164)
 **There is no `normalizePhoneOrNull`.** Use the `Outcome`, or `getOrNull()?.canonical` where a failure needs no handling of its own.
 
 ## What moved, and what it used to be called
+
+**In `0.0.8` every policy refuses input whose E.164 form would not read back as itself, as `NotValidForRegion`.** That is a national prefix written twice: `+43 001 58058-0` used to become `+4301580580` under a lenient policy, which normalizes again to `+431580580`. Strict policies already refused it. No accepted number's bytes change.
 
 **In `0.0.7`, which numbers a policy accepts follows libphonenumber metadata 9.0.45, and no id, version or byte changed with it.** A number in a range a region has since retired is refused by a strict policy where `0.0.6` accepted it, and the trailing-group guard can stop firing for the same reason, so a lenient policy can accept input `0.0.6` refused as ambiguous — `+263 1312345-6` becomes `+26313123456`. Nothing about the call changes, so the compiler shows nothing; the difference is in which inputs come back as a failure.
 

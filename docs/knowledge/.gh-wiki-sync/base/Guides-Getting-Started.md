@@ -49,6 +49,6 @@ Each module is a Kotlin Multiplatform library targeting jvm, android, iosArm64, 
 
 The whole project exists to make one property true: **the same input produces the same canonical bytes, on any platform, at any time.** A consumer hashes the canonical output and throws the original away, so an innocuous-looking improvement to a published policy silently breaks every token already derived from it.
 
-Read [Normalization Suite Structure](Specifications-DOC-0001-Normalization-Suite) before touching anything that can reach a canonical string. [Kotlin Multiplatform Conventions](Specifications-DOC-0002-Kmp-Conventions) covers the multiplatform traps that are not obvious from a single-target build.
+Read [Normalization Suite Structure](Specifications-Normalization-Suite) before touching anything that can reach a canonical string. [Kotlin Multiplatform Conventions](Specifications-Kmp-Conventions) covers the multiplatform traps that are not obvious from a single-target build.
 
 Work is tracked as issues, not files — [WORKFLOW.md](https://github.com/aughtone/aughtone-normalize/blob/HEAD/WORKFLOW.md) explains how it moves.

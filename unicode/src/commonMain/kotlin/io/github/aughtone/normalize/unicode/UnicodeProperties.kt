@@ -53,6 +53,31 @@ object UnicodeProperties {
         return PairedBracket(opening = parts[0] == "o", paired = parts[1].toInt(16))
     }
 
+    /**
+     * Normalize [value] over decomposition data you supply, composing with this release's combining
+     * classes and canonical compositions. This is the algorithm an ICU `Normalizer2` runs in `COMPOSE`
+     * mode over custom data built with `gennorm2`, which is how a fold such as Lucene's
+     * `ICUFoldingFilter` is defined, and it is here so a library building such a fold reuses these
+     * tables instead of carrying the Unicode normalization data a second time.
+     *
+     * - [decomposition] gives each code point's **full** decomposition under your data: already applied
+     *   recursively, since nothing here decomposes its answer again. An empty array removes the code
+     *   point; `null` leaves it as it is.
+     * - Marks are then put in canonical order by [combiningClass].
+     * - The result is composed by the canonical compositions of this release - the same pairs NFC
+     *   composes, full composition exclusions already removed. [allowed] receives each composite before
+     *   it is produced and can veto it, which is how data that makes a canonical mapping one-way says so.
+     *
+     * Hangul syllables are decomposed and composed arithmetically, as UAX #15 defines them, and are never
+     * passed to either function. With [decomposition] giving each code point's NFD and [allowed]
+     * accepting everything, the result is NFC.
+     *
+     * Opt-in, like everything on this object: it carries no stability promise and is tied to this
+     * library's Unicode release, [UNICODE_VERSION].
+     */
+    fun composeWith(value: String, decomposition: (Int) -> IntArray?, allowed: (Int) -> Boolean): String =
+        Normalization.composeWith(value, decomposition, allowed)
+
     /** The glyph this code point is drawn as when it resolves right-to-left, or `null` if it is not mirrored. */
     fun mirrorGlyph(codePoint: Int): Int? = mirroring.valueAt(codePoint)?.toInt(16)
 

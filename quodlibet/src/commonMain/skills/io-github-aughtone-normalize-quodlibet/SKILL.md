@@ -17,7 +17,7 @@ description: >-
   (io.github.aughtone.normalize:ubilibet).
 license: Apache-2.0
 metadata:
-  version: "0.0.7"
+  version: "0.0.8"
   repository: https://github.com/aughtone/aughtone-normalize
 ---
 
@@ -85,6 +85,8 @@ when (QuodlibetPolicies.comparability(idA, versionA, idB, versionB).getOrThrow()
 **An IPv4-mapped IPv6 address is not the IPv4 address unless you ask.** `ipv6.rfc5952` writes `::ffff:192.0.2.1` as itself. `ipv4.mapped` writes it as `192.0.2.1`, and only then is it comparable with the IPv4 spelling of the same host, through the `ipv4.address` form. **Symptom:** the same machine appears as two hosts.
 
 ## What moved, and what it used to be called
+
+**In `0.0.8` the IPv6 policies with `ipv4.mapped` or `ipv4.nat64` accept the canonical dotted quad they write.** `192.0.2.5` used to be refused as `NotIpv6`, so normalizing a stored value again failed. Nothing they accepted before changes. **`uuid.hex:bytes.guid` is the one policy whose output must not be fed back to it:** it reads its input as a Windows byte dump, so re-normalize a stored UUID under `uuid.hex`. **Symptom:** a stored GUID that changes every time it is normalized again.
 
 **Behaviour changed silently in `0.0.4` in one place.** Whitespace is now trimmed from both ends of an email address and a username using a frozen list of Unicode whitespace **and invisible format characters** — `U+00A0`, `U+202F`, `U+2000`–`U+200A`, `U+3000`, and `U+200B`, `U+2060`, `U+FEFF` among them — where `0.0.3` trimmed only the ASCII set. An address carrying a leading no-break space or a byte-order mark used to keep it inside the canonical and now does not, so **its bytes changed**. Same signature, same policy id, different output for that input.
 

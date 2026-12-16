@@ -16,7 +16,7 @@ description: >-
   other identifiers (io.github.aughtone.normalize:quodlibet).
 license: Apache-2.0
 metadata:
-  version: "0.0.7"
+  version: "0.0.8"
   repository: https://github.com/aughtone/aughtone-normalize
 ---
 
@@ -86,6 +86,8 @@ toUnicodeDomain(value, DomainPolicy.AsciiU17).onSuccess { domain ->
 **A new Unicode release is a new constant, never a change.** UTS-46 guarantees a character already valid keeps its mapping, so a newer table can accept what an older one refused but never changes a name that already normalized. `AsciiU17` keeps producing what it produces today.
 
 ## What moved, and what it used to be called
+
+**In `0.0.8` a URL host holding a colon outside an IPv6 literal is refused as `InvalidHost`, under the lenient policy too.** The lenient domain rules allow `:` in a name, but in a URL it can only be the port separator. `http://a:b:80/` used to become `http://a:b/`, which the same policy then refused. Nothing else changes.
 
 **Every policy id was respelled in `0.0.4`, and no canonical bytes changed with it.** Links join with `:` instead of `+`: `domain.ascii.u17+lenient` is now `domain.ascii.u17:lenient`, and `url.rfc3986+domain.ascii.u17+lenient` is now `url.rfc3986:domain.ascii.u17:lenient`. A `0.0.3` id is refused rather than aliased.
 

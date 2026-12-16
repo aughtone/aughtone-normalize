@@ -1,6 +1,6 @@
 # Publishing the pinned Unicode properties
 
-ADR-0004 · 2026-12-06 · Status: accepted
+ADR-0004 · 2026-12-06 · Status: accepted · amended 2026-12-16, the pinned set grew
 Keywords: is there a public isDefaultIgnorable, how do I read a Unicode property, general category lookup, bidi class lookup, why is the table internal, why does this return a String and not an enum, why no enum for general category, analysis surface, inspection API, property oracle, DefaultIgnorable, UNICODE_VERSION, detect do not repair, Trojan Source, zero width space
 
 ## Context
@@ -57,9 +57,9 @@ The cost is real and accepted: a caller comparing against `"Lu"` gets no compile
 
 The reason is that for this class of problem the repair *is* the vulnerability. `／etc/passwd` written with a fullwidth solidus is inert text until NFKC turns it into `/etc/passwd`. `rm<ZWSP>-rf` is not a command until the zero-width space is stripped. A caller inspecting text before executing, dialling or resolving it wants to know and stop, and a library that helpfully produces the cleaned-up string has manufactured the dangerous value and handed it over with the refusal already passed. A rewriting rule would also mint a policy id, which is a larger commitment than a query — but the security argument stands on its own and applies even where the identity argument does not.
 
-## The eighteen properties against the rule
+## The pinned properties against the rule
 
-Listed in full so there is no silent subset. "Deferred" means the rule admits it but no consumer has asked; it becomes an issue when one does.
+Listed in full so there is no silent subset. There were eighteen when this was decided; the rows after `generalCategoryMarks` were pinned later, and each was dispositioned against the same rule when it arrived. "Deferred" means the rule admits it but no consumer has asked; it becomes an issue when one does.
 
 | Module | Object | Property | Disposition |
 | :--- | :--- | :--- | :--- |
@@ -81,6 +81,10 @@ Listed in full so there is no silent subset. "Deferred" means the rule admits it
 | `:ubilibet` | `IdnaTables` | `idnaMappings` | Deferred — passes the rule for status, valued; the mapping itself is UTS-46 processing, which `:ubilibet` exposes |
 | `:ubilibet` | `IdnaTables` | `joiningTypes` | Internal — its use is inside UTS-46 bidi and ZWJ validation |
 | `:ubilibet` | `IdnaTables` | `generalCategoryMarks` | Internal — a derived subset of `generalCategories`, which is the property a caller would want |
+| `:unicode` | `ScriptTables` | `scripts` | **Public** — `UnicodeScript.of`, #59. The first valued property on a stable surface: it returns the long name as `Scripts.txt` spells it, a `String` |
+| `:unicode` | `ScriptTables` | `scriptExtensions` | **Public** — `UnicodeScript.extensionsOf`, #59, as a set of long names |
+| `:unicode` | `ScriptTables` | `scriptAliases` | **Public** — `UnicodeScript.shortNameOf`, #59: the ISO 15924 spelling of a long name, which `ScriptExtensions.txt` and ICU's `UScript` both use |
+| `:unicode` | `TextTables` | `nfkcCasefold` | Internal — reachable as the `nfkc.casefold` text rule, #57; the table is that rule's mapping and nothing else |
 
 ## Consequences
 

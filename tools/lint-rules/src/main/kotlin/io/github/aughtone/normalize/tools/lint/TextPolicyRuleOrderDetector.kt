@@ -45,7 +45,7 @@ class TextPolicyRuleOrderDetector : Detector(), SourceCodeScanner {
             },
         )
 
-        val applied = written.sortedBy { TextRuleRanks.ranks.getValue(it) }
+        val applied = written.sortedBy { TextRuleRanks.position(it, written) }
         if (applied == written) return
 
         context.report(
@@ -74,9 +74,13 @@ class TextPolicyRuleOrderDetector : Detector(), SourceCodeScanner {
             briefDescription = "Text rules written out of application order",
             explanation = """
                 A `TextPolicy` applies its rules in a fixed order - strip control characters, trim, \
-                collapse or remove space, change case, normalize, then check non-empty - whatever order \
-                they are written in. The policy is still correct, but code that lists them differently \
-                reads as though they run that way. Write them in the order they run.
+                collapse or remove space, change case, normalize, remove marks, keep letters and digits, \
+                then check non-empty - whatever order they are written in. The space rules move after \
+                the normalization form and the removal rules when the policy holds `nfkc`, `nfkd`, \
+                `nfkcCasefold`, `removeMarks`, `removeDiacritics` or `removeKanaVoicing`, and a case rule \
+                moves after `nfkc`, `nfkd` or `foldLetters`. The policy \
+                is still correct, but code that lists them differently reads as though they run that way. \
+                Write them in the order they run.
                 """,
             category = Category.CORRECTNESS,
             priority = 5,
@@ -92,6 +96,33 @@ class TextPolicyRuleOrderDetector : Detector(), SourceCodeScanner {
  * table and the runtime disagree about any pair of rules.
  */
 object TextRuleRanks {
+    private val spaceRules = setOf("trim", "collapseSpace", "removeSpace")
+    private val whitespaceMovers = setOf("nfkc", "nfkd", "nfkcCasefold", "removeMarks", "removeDiacritics", "removeKanaVoicing")
+
+    /** Each rule's place in the order, times ten, where it is not simply its rank times ten. */
+    private val orders = mapOf("removeKanaVoicing" to 51, "foldDashes" to 52, "foldDigits" to 53, "foldLetters" to 44)
+    private val caseRules = setOf("lowercase", "uppercase", "casefold")
+    private val compatibilityForms = setOf("nfkc", "nfkd")
+
+    /**
+     * Where [rule] runs in a policy holding [written], scaled by ten: its order, except that the space
+     * rules move to just after the search rules when a rule that moves whitespace is present, and a case
+     * rule moves to just after the form and `foldLetters` when a compatibility form or `foldLetters` is
+     * present. A copy of the runtime's `TextRule.position`.
+     */
+    fun position(rule: String, written: Collection<String>): Int {
+        val spacesLate = written.any { it in spaceRules } && written.any { it in whitespaceMovers }
+        val caseLate = written.any { it in caseRules } && (written.any { it in compatibilityForms } || "foldLetters" in written)
+        return when {
+            spacesLate && rule in spaceRules -> 55 + (ranks.getValue(rule) - 1)
+            caseLate && rule in caseRules -> 45
+            else -> orders[rule] ?: (ranks.getValue(rule) * 10)
+        }
+    }
+
+    /** Pairs the runtime refuses although their ranks differ, because they ask for opposite things. */
+    val refusedPairs: Set<Set<String>> = setOf(setOf("removeSpace", "keepAlnumSpaced"))
+
     val ranks: Map<String, Int> = mapOf(
         "stripControl" to 0,
         "trim" to 1,
@@ -104,7 +135,13 @@ object TextRuleRanks {
         "nfd" to 4,
         "nfkc" to 4,
         "nfkd" to 4,
+        "nfkcCasefold" to 4,
         "removeMarks" to 5,
+        "removeDiacritics" to 5,
+        "removeKanaVoicing" to 8,
+        "foldDashes" to 9,
+        "foldDigits" to 10,
+        "foldLetters" to 11,
         "keepAlnum" to 6,
         "keepAlnumSpaced" to 6,
         "nonEmpty" to 7,

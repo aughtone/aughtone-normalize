@@ -37,6 +37,28 @@ import io.github.aughtone.types.outcome.runOutcome
  * is reported through [warnings] because code that reads as one order and runs as another is confusing.
  * [id] always lists the rules in the order they actually run.
  *
+ * ## Rules move, and the form runs again, when something after them would undo them
+ *
+ * In a policy that also holds `nfkc`, `nfkd`, `nfkcCasefold` or `removeMarks`, the space rules run after
+ * those, just before the keep-set rules: `text.u17:nfkc:space.trimmed:space.collapsed`. Those rules can
+ * create whitespace - NFKC turns U+00A8 DIAERESIS into a space and a combining mark - or leave two spaces
+ * adjacent by removing what stood between them, so a space rule run first would not hold for the result,
+ * and normalizing the result again would change it. Run after them, every policy is idempotent. Anywhere
+ * else the two places give the same bytes, so the space rules stay first and the id is unchanged.
+ *
+ * In the same way a case rule runs after `nfkc` or `nfkd`, which can produce capitals - SQUARE MHZ
+ * becomes `MHz` - giving `text.u17:nfkc:case.folded`. And the normalization form runs once more after any
+ * rule that follows it and can leave text out of it: a case rule, and every rule that deletes characters
+ * (`mark.removed`, `space.removed`, the keep-set rules), since what was either side of a deleted character
+ * can compose or arrive out of canonical order. `removeSpace` with `keepAlnumSpaced` is refused: one
+ * removes the spaces the other stands in for punctuation. See ADR-0005.
+ *
+ * Up to `0.0.7` the space and case rules always ran first and the form ran once. An id stored then whose
+ * order has changed, such as `text.u17:space.trimmed:nfkc`, still resolves and still produces the bytes it
+ * was derived under, but nothing builds one any more: the same rules now give a different id, because
+ * they give different bytes. A policy whose id did not change, such as `text.u17:nfc:mark.removed`, now
+ * runs the form again, which changes its bytes only for input that was not idempotent before.
+ *
  * ## The id states the Unicode release once, and only when it is used
  *
  * A policy whose rules are all ASCII has the base `text` and names no release, so a new Unicode release
@@ -48,6 +70,10 @@ import io.github.aughtone.types.outcome.runOutcome
  *
  * `nfc` and `nfd` are lossless. `nfkc` and `nfkd` fold ligatures, superscripts and full-width characters
  * into plain ones: right for search and loose matching, wrong for a token you expect to round-trip.
+ * `nfkc.casefold` goes further in the same direction, folding case and deleting default-ignorable
+ * characters as well. The search rules - `diacritic.removed`, `kana.unvoiced`, `dash.folded`,
+ * `digit.folded`, `letter.folded` - run after the form and are lossy by design; `SearchFoldedU17` is the
+ * preset that combines them.
  *
  * ## Not an identifier normalizer
  *
@@ -67,6 +93,11 @@ class TextPolicy internal constructor(
     internal val rules: List<ConfiguredRule>,
     /** Anything about how this policy was written that is worth knowing, such as rules out of order. */
     val warnings: List<TextPolicyWarning>,
+    /**
+     * True for a policy rebuilt from an id stored by `0.0.7` or earlier, which runs exactly as that release
+     * did: space and case rules first, and the form never run a second time. Only resolution makes one.
+     */
+    internal val legacyOrder: Boolean = false,
 ) : Policy, NormalizationStep {
 
     override val links: List<PolicyLink> = buildList {
@@ -83,7 +114,50 @@ class TextPolicy internal constructor(
      * direct caller goes through `normalizeText`, which also checks the input and reports the identity
      * to store beside the result.
      */
-    override fun apply(value: String): String = rules.fold(value) { text, configured -> configured.apply(text) }
+    override fun apply(value: String): String {
+        var result = applyOnce(value)
+        if (!repeatsUntilStable) return result
+        repeat(MAX_PASSES - 1) {
+            val again = applyOnce(result)
+            if (again == result) return result
+            result = again
+        }
+        return result
+    }
+
+    /** One pass of every rule in order, running the form again after any rule that disturbs it. */
+    private fun applyOnce(value: String): String = rules.fold(value) { text, configured ->
+        val applied = configured.apply(text)
+        if (configured in renormalizeAfter) form!!.apply(applied) else applied
+    }
+
+    /**
+     * True for a policy that applies its rules again until the text stops changing: any policy with more
+     * than one rule, except one rebuilt from a `0.0.7` id, which ran once.
+     *
+     * The order and the second run of the form make one pass enough nearly always, and then the second
+     * pass only confirms it. What they cannot settle is a cycle: full case folding can put back a mark a
+     * removal rule took away (`\u0130` folds to `i` and U+0307), and removing a mark can expose a letter
+     * the case rule would have changed (`\u0390` has no simple uppercase, the `\u03B9` inside it does).
+     * Running to a fixed point settles those, so every policy is idempotent by construction rather than by
+     * argument - the same way Unicode defines NFKC_Casefold, repeated until stable.
+     */
+    private val repeatsUntilStable: Boolean = !legacyOrder && rules.size > 1
+
+    /** This policy's normalization form, if it has one. */
+    private val form: ConfiguredRule? = rules.firstOrNull { it.rule.rank == TextRule.Nfc.rank }
+
+    /**
+     * The rules after which the normalization form runs again: every rule that follows the form and can
+     * leave text out of it - see [TextRule.disturbsForm]. NFKC turns `a\u00A8b` into `a \u0308b`, and
+     * removing the space leaves `a\u0308b`, which composes to `\u00E4b`; without the second pass the
+     * result would not be in the form the policy names, and normalizing it again would change it. A
+     * policy rebuilt from a `0.0.7` id never runs the form twice, because that release did not.
+     */
+    private val renormalizeAfter: Set<ConfiguredRule> = run {
+        val formAt = rules.indexOfFirst { it.rule.rank == TextRule.Nfc.rank }
+        if (formAt < 0 || legacyOrder) emptySet() else rules.drop(formAt + 1).filter { TextRule.disturbsForm(it.rule) }.toSet()
+    }
 
     /** `.ascii` marks a rule running over ASCII only inside a policy that names a Unicode release. */
     private fun linkName(configured: ConfiguredRule): String =
@@ -102,6 +176,12 @@ class TextPolicy internal constructor(
 
     companion object {
         internal const val BASE = "text"
+
+        /**
+         * The most passes a policy makes before it stops. Every combination the test suite tries settles
+         * in at most two; the bound only guarantees the loop ends.
+         */
+        private const val MAX_PASSES = 8
         internal const val ASCII_MARKER = ".ascii"
 
         /**
@@ -134,6 +214,14 @@ class TextPolicy internal constructor(
         val NfkdU17: TextPolicy = TextPolicy(UnicodeRelease.U17) { unicode { nfkd() } }
 
         /**
+         * NFKC_Casefold, frozen against Unicode 17: compatibility composition, full case folding and
+         * removal of default-ignorables, as the UCD derives it. **Lossy** - the normalization for a
+         * search key, not for a value you expect to round-trip. Its id is `text.u17:nfkc.casefold`.
+         */
+        val NfkcCasefoldU17: TextPolicy = TextPolicy(UnicodeRelease.U17) { unicode { nfkcCasefold() } }
+
+
+        /**
          * A convenience configuration: ASCII trim and ASCII lowercase, the byte-stable replacement for a
          * platform `trim().lowercase()`. Exactly `TextPolicy { ascii { trim(); lowercase() } }`.
          */
@@ -145,8 +233,25 @@ class TextPolicy internal constructor(
          */
         val CaselessU17: TextPolicy = TextPolicy(UnicodeRelease.U17) { unicode { trim(); casefold(); nfc() } }
 
+        /**
+         * A search key, frozen against Unicode 17: NFKC_Casefold, then letters with no decomposition folded
+         * to the letters collation treats them as, diacritics removed, dashes folded to `-`, and other
+         * scripts' digits folded to `0`-`9`. `R\u00E9SUM\u00C9`, `r\u00E9sum\u00E9` and fullwidth `resume`
+         * are one key, and so are `J\u00F8rn` and `Jorn`. Its id is
+         * `text.u17:nfkc.casefold:letter.folded:diacritic.removed:dash.folded:digit.folded`.
+         *
+         * **Lossy and editorial** - an index key, never a stored value. Every part is derived from
+         * Unicode-published data and nothing is hand-written, and no standard defines a search fold, so this
+         * is the suite's own definition, recorded in ADR-0006. The kana voicing marks are kept: add
+         * `removeKanaVoicing()` in a policy of your own to remove them. Any of these rules can be left out
+         * the same way.
+         */
+        val SearchFoldedU17: TextPolicy = TextPolicy(UnicodeRelease.U17) {
+            unicode { nfkcCasefold(); removeDiacritics(); foldDashes(); foldDigits(); foldLetters() }
+        }
+
         /** Every named configuration, in the order they are documented. */
-        internal val all: List<TextPolicy> = listOf(NfcU17, NfdU17, NfkcU17, NfkdU17, TrimLowercase, CaselessU17)
+        internal val all: List<TextPolicy> = listOf(NfcU17, NfdU17, NfkcU17, NfkdU17, TrimLowercase, CaselessU17, NfkcCasefoldU17, SearchFoldedU17)
 
         /** Every base and rule link a text policy can contain, for parsing a chain that includes one. */
         internal val publishedLinks: List<PolicyLink> = buildList {
@@ -163,6 +268,12 @@ class TextPolicy internal constructor(
          * configuration renders: rules in application order, a release only when a rule uses it, and
          * `.ascii` only where it means something. Any other spelling is refused rather than accepted as
          * equivalent, because a policy with two ids has values that never match each other.
+         *
+         * One exception, and it is not a second spelling: an id stored by `0.0.7` or earlier that lists its
+         * space rules before a rule that moves whitespace, such as `text.u17:space.trimmed:nfkc`, is
+         * rebuilt in that order, because that is the order its bytes were derived in. It names a
+         * different policy from the current `text.u17:nfkc:space.trimmed`, which produces different bytes
+         * for some inputs. See the class documentation.
          */
         internal fun parse(id: String): Outcome<TextPolicy> = runOutcome {
             val names = PolicyId.split(id).getOrThrow()
@@ -186,10 +297,23 @@ class TextPolicy internal constructor(
             val policy = try {
                 TextPolicyBuilder.build(release, rules, report = false)
             } catch (error: TextPolicyError) {
-                throw PolicyIdentityError.NotCanonical(id)
+                null
             }
-            if (policy.id != id) throw PolicyIdentityError.NotCanonical(id)
-            policy
+            if (policy != null && policy.id == id) return@runOutcome policy
+
+            // An id stored by 0.0.7 that nothing builds any more - its space or case rules listed before the
+            // rule that disturbs them, or `space.removed` with `alnum.only.spaced` - still names the bytes it
+            // was derived under: rebuild exactly that order, and that behaviour. Only for rules that existed
+            // then; a rule published later never had such an id.
+            if (rules.all { it.rule.existedIn007 }) {
+                val legacy = try {
+                    TextPolicyBuilder.build(release, rules, report = false, legacyOrder = true)
+                } catch (error: TextPolicyError) {
+                    null
+                }
+                if (legacy != null && legacy.id == id && (policy == null || policy.id != legacy.id)) return@runOutcome legacy
+            }
+            throw PolicyIdentityError.NotCanonical(id)
         }
     }
 }
@@ -200,7 +324,10 @@ sealed class TextPolicyError(message: String) : IllegalArgumentException(message
     /** The same rule appears twice, in one block or across both. A rule runs once, over one character set. */
     class RepeatedRule(val rule: String) : TextPolicyError("text policy: '$rule' is configured more than once")
 
-    /** Two rules that are alternatives to each other: `lowercase` with `casefold`, or two normalization forms. */
+    /**
+     * Two rules that are alternatives to each other - `lowercase` with `casefold`, or two normalization
+     * forms - or that ask for opposite things: `removeSpace` with `keepAlnumSpaced`, refused since `0.0.8`.
+     */
     class ContradictoryRules(val first: String, val second: String) :
         TextPolicyError("text policy: '$first' and '$second' cannot both apply")
 
@@ -249,7 +376,11 @@ sealed class TextRules(private val ascii: Boolean, private val sink: MutableList
     /** Replace each run of whitespace with a single U+0020 SPACE. */
     fun collapseSpace() = add(TextRule.CollapseSpace)
 
-    /** Remove whitespace everywhere. */
+    /**
+     * Remove whitespace everywhere. Cannot be combined with [keepAlnumSpaced], which stands a space in for
+     * each run of punctuation: the two ask for opposite things, and together they changed their own output
+     * when run again.
+     */
     fun removeSpace() = add(TextRule.RemoveSpace)
 
     /** Map to lowercase: `A`-`Z` only over ASCII, simple case mappings over Unicode. */
@@ -305,6 +436,27 @@ class UnicodeRules internal constructor(sink: MutableList<ConfiguredRule>) : Tex
     fun nfkd() = add(TextRule.Nfkd)
 
     /**
+     * NFKC_Casefold (NFKC_CF): compatibility composition, full case folding and removal of every
+     * Default_Ignorable_Code_Point, in one step and exactly as the Unicode Character Database derives it.
+     * **Lossy.** The normalization for a search key or a loose-matching identifier, and the default of
+     * ICU's `nfkc_cf` normalizer.
+     *
+     * It takes the normalization form's place in the order, so it is an alternative to `nfc()`,
+     * `nfd()`, `nfkc()` and `nfkd()` rather than something added to one. Adding `casefold()` beside it
+     * changes nothing: NFKC_Casefold already folds case.
+     *
+     * **Not the same as `casefold()` followed by `nfkc()`,** which differs on 4,838 code points at
+     * Unicode 17. The property is defined as those transformations plus the removal of default-ignorables,
+     * repeated until the result stops changing, so it also deletes a soft hyphen, a zero-width joiner or a
+     * variation selector, and it folds a capital that only appears after compatibility folding:
+     * `\u1D2C` (MODIFIER LETTER CAPITAL A) becomes `a`, where the two rules leave `A`. Each code point
+     * is mapped through the published property and the result is put into NFC, which is how UAX #44
+     * defines applying it to a string.
+     */
+    fun nfkcCasefold() = add(TextRule.NfkcCasefold)
+
+
+    /**
      * Remove every combining mark: General_Category `Mn`, `Mc` and `Me`.
      *
      * After `nfd()` or `nfkd()` this **folds a diacritic to its base letter** - `é` to `e`, `ǎ` to `a`,
@@ -320,6 +472,59 @@ class UnicodeRules internal constructor(sink: MutableList<ConfiguredRule>) : Tex
      * to make.
      */
     fun removeMarks() = add(TextRule.RemoveMarks)
+
+    /**
+     * Remove diacritics for a search key: every character with the Unicode `Diacritic` property, after
+     * canonical decomposition, so `r\u00E9sum\u00E9` becomes `resume` and `Tie\u0302\u0301ng Vie\u0323\u0302t`
+     * becomes `Tieng Viet`. The result is recomposed. Lossy - a search key, not a stored value.
+     *
+     * The alternative to [removeMarks] at the same point in the order, and narrower than it on purpose.
+     * `Diacritic` is the curated set of marks that modify a letter, while removing every combining mark
+     * would also delete the vowel signs of Devanagari and the other Indic scripts, which are part of the
+     * word. It does remove the virama, which `Diacritic` includes.
+     *
+     * The kana voicing marks are diacritics too, but they are kept, because `\u304C` and `\u304B` are
+     * different words. [removeKanaVoicing] removes them.
+     */
+    fun removeDiacritics() = add(TextRule.RemoveDiacritics)
+
+    /**
+     * Remove the kana voicing marks, so `\u304C` becomes `\u304B` and `\u30D1` becomes `\u30CF`. This covers
+     * the combining dakuten and handakuten, their spacing forms and their halfwidth forms. It conflates
+     * words a Japanese reader tells apart, which is why [removeDiacritics] leaves them and the search preset
+     * does not include this rule. Lucene's `ICUFoldingFilter` does remove them.
+     */
+    fun removeKanaVoicing() = add(TextRule.RemoveKanaVoicing)
+
+    /**
+     * Fold every dash to U+002D HYPHEN-MINUS: the Unicode `Dash` property and General_Category `Pd`, so en
+     * and em dashes, the minus sign and the Japanese wave dash all become `-`. U+2053 SWUNG DASH is left
+     * alone, because it is a tilde-like mark rather than a hyphen.
+     */
+    fun foldDashes() = add(TextRule.FoldDashes)
+
+    /**
+     * Fold the decimal digits of every script to `0`-`9`: every Numeric_Type=Decimal character, so
+     * `\u0663\u0664` (Arabic-Indic) and `\u0967\u0968` (Devanagari) become `34` and `12`. Superscript and
+     * circled digits are not decimal digits; [nfkc] and [nfkcCasefold] fold those.
+     */
+    fun foldDigits() = add(TextRule.FoldDigits)
+
+    /**
+     * Fold a letter that has no decomposition to the letters the Unicode Collation Algorithm treats it as
+     * at primary strength, so `\u00F8` becomes `o`, `\u0111` becomes `d`, `\u0142` becomes `l`, `\u00E6`
+     * becomes `ae` and `\u00DF` becomes `ss`.
+     *
+     * The data is the Default Unicode Collation Element Table (UTS #10), as pinned with the rest of the
+     * Unicode data. It is not a transliteration table:
+     * - A letter the collation table treats as a letter in its own right stays as it is: `\u00FE`,
+     *   `\u0131` and `\u014B` are not folded.
+     * - A fold never changes case.
+     * - A fold never crosses scripts: the collation table equates katakana with hiragana, and that is left
+     *   alone.
+     * - Positional forms are folded to their base letter, such as Hebrew final letters.
+     */
+    fun foldLetters() = add(TextRule.FoldLetters)
 }
 
 /** Configures a policy whose rules are all ASCII. */
@@ -353,8 +558,15 @@ class UnicodeTextPolicyBuilder internal constructor() : AsciiTextPolicyBuilder()
 
 internal object TextPolicyBuilder {
 
-    /** Validate [written], sort it into application order, and build the policy. */
-    fun build(release: UnicodeRelease?, written: List<ConfiguredRule>, report: Boolean): TextPolicy {
+    /**
+     * Validate [written], sort it into application order, and build the policy.
+     *
+     * [legacyOrder] keeps the space and case rules at their early place even where
+     * [TextRule.placeSpaceRulesLate] or [TextRule.placeCaseLate] says they belong late, and never runs the
+     * form a second time: the behaviour of every release up to `0.0.7`. Only resolution asks for it, to
+     * rebuild a policy from an id stored then; a caller building a policy never can.
+     */
+    fun build(release: UnicodeRelease?, written: List<ConfiguredRule>, report: Boolean, legacyOrder: Boolean = false): TextPolicy {
         // The builders make these unreachable; they guard every other path to a policy, such as parsing.
         for (configured in written) {
             require(!configured.rule.unicodeOnly || (release != null && !configured.ascii)) {
@@ -368,18 +580,27 @@ internal object TextPolicyBuilder {
             val existing = byRank.put(configured.rule.rank, configured.rule)
             if (existing != null) throw TextPolicyError.ContradictoryRules(existing.link, configured.rule.link)
         }
+        // Removing every space and then standing one in for each run of punctuation ask for opposite
+        // things, and a policy holding both changes its own output when run again. Refused from 0.0.8;
+        // an id 0.0.7 stored with both still resolves, under legacyOrder, to the bytes it was derived under.
+        if (!legacyOrder && TextRule.RemoveSpace in seen && TextRule.KeepAlnumSpaced in seen) {
+            throw TextPolicyError.ContradictoryRules(TextRule.RemoveSpace.link, TextRule.KeepAlnumSpaced.link)
+        }
         if (release != null && written.none { it.rule.characterSet && !it.ascii }) {
             throw TextPolicyError.UnusedRelease(release.segment)
         }
 
-        val applied = written.sortedBy { it.rule.rank }
+        val ruleSet = written.map { it.rule }
+        val spacesLate = !legacyOrder && TextRule.placeSpaceRulesLate(ruleSet)
+        val caseLate = !legacyOrder && TextRule.placeCaseLate(ruleSet)
+        val applied = written.sortedBy { it.rule.position(spacesLate, caseLate) }
         val warnings = if (applied != written) {
             listOf(TextPolicyWarning.OrderDiffersFromApplication(written.map { it.rule.link }, applied.map { it.rule.link }))
         } else {
             emptyList()
         }
 
-        val policy = TextPolicy(release, applied, warnings)
+        val policy = TextPolicy(release, applied, warnings, legacyOrder)
         if (report) for (warning in warnings) TextPolicy.warningHandler(policy, warning)
         return policy
     }

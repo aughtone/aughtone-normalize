@@ -67,6 +67,10 @@ class TextKeepSetByteStabilityU17Test {
         // The new rules sit between the normalization form and the non-empty check, so nothing that was
         // already published moved: every id here is byte for byte what it was before
         // aughtone/aughtone-normalize#43, and a stored token keyed under one still resolves to it.
+        //
+        // Only the first six are compared: a configuration named later is appended to the list, which is
+        // an addition rather than a change, and is pinned in its own corpus - `NfkcCasefoldU17` in
+        // TextNfkcCasefoldByteStabilityU17Test.
         assertEquals(
             listOf(
                 "text.u17:nfc",
@@ -76,7 +80,7 @@ class TextKeepSetByteStabilityU17Test {
                 "text:space.trimmed:case.lower",
                 "text.u17:space.trimmed:case.folded:nfc",
             ),
-            TextPolicy.all.map { it.id },
+            TextPolicy.all.take(6).map { it.id },
             "FROZEN: a published policy's id changed",
         )
     }

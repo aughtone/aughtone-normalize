@@ -35,9 +35,24 @@ A new module is only for a normalizer that brings its own data or an external de
 - the `coordinates(...)` artifact id,
 - the POM `name` and `description`.
 
-Leave the target list, the `jvmToolchain(17)`, and the `metadata { compilations.all { ... } }` block alone — that last one is the KT-66568 workaround and every module needs it.
+Leave the target list and the `jvmToolchain(17)` alone.
 
 Then add `include(":yourmodule")` to `settings.gradle.kts`. Depend on `api(project(":common"))`; use `api`, not `implementation`, so consumers see the `Normalized` contract.
+
+### Ship its agent skill
+
+Every published module ships a `SKILL.md` written for the coding agents of the projects that depend on it.
+
+- **Where it goes:** `<module>/src/commonMain/skills/<name>/SKILL.md`, with any `references/` and `assets/` beside it. `<name>` is the published `group:artifact` in lower case with every run of other characters turned into one hyphen, so `io.github.aughtone.normalize:phone` is `io-github-aughtone-normalize-phone`. The directory and the frontmatter `name` must both match it, and `metadata.version` must be the version being built.
+- **What ships it:** the `subprojects` block in the root `build.gradle.kts`, which copies the skill to `commonMain/skills/<name>/` in every target's sources jar. It covers a new module by itself, so add nothing to the module's build file. Never add a `scripts/` directory: the block does not copy one, and `DependencySkillTest` fails on it.
+- **How to check:** `./gradlew :tools:suite-invariants:test` fails when a published module has no skill, or when its name or version is wrong. That test reads the source files and never opens a jar, so after adding a module or touching the packaging, build the jars and look inside them:
+
+```bash
+./gradlew :yourmodule:sourcesJar :yourmodule:jvmSourcesJar :yourmodule:linuxX64SourcesJar
+for jar in yourmodule/build/libs/*-sources.jar; do echo "$jar"; unzip -l "$jar" | grep /skills/; done
+```
+
+Each jar for the current version must list exactly one `SKILL.md`. Run every task ending in `SourcesJar` when the packaging itself changed; `./gradlew :yourmodule:tasks --all` names them.
 
 ## 4. Test it
 

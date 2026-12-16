@@ -53,6 +53,30 @@ internal object Normalization {
         return composeInPlace(decomposed).toStringFromCodePoints()
     }
 
+    /**
+     * UAX #15 composition over decomposition mappings the caller supplies: each code point replaced by
+     * [decomposition]'s answer, marks put in canonical order by this release's combining classes, then
+     * composed by this release's canonical compositions, except where [allowed] vetoes the composite.
+     * Hangul decomposes and composes arithmetically and is never consulted or vetoed. See
+     * [UnicodeProperties.composeWith], which is the opt-in door to this.
+     */
+    fun composeWith(value: String, decomposition: (Int) -> IntArray?, allowed: (Int) -> Boolean): String {
+        val decomposed = ArrayList<Int>(value.length + 8)
+        var index = 0
+        while (index < value.length) {
+            val codePoint = value.codePointAtIndex(index)
+            index += codePoint.charCount()
+            if (codePoint - S_BASE in 0 until S_COUNT) {
+                decomposeInto(codePoint, compatibility = false, decomposed)
+                continue
+            }
+            val mapping = decomposition(codePoint)
+            if (mapping == null) decomposed += codePoint else for (each in mapping) decomposed += each
+        }
+        reorder(decomposed)
+        return composeInPlace(decomposed, allowed).toStringFromCodePoints()
+    }
+
     /** Append the full decomposition of [codePoint] to [out], recursively. */
     private fun decomposeInto(codePoint: Int, compatibility: Boolean, out: MutableList<Int>) {
         val hangulIndex = codePoint - S_BASE
@@ -99,7 +123,7 @@ internal object Normalization {
      * compose the characters after it, skipping anything blocked by an intervening mark of equal or
      * higher combining class.
      */
-    private fun composeInPlace(codePoints: MutableList<Int>): List<Int> {
+    private fun composeInPlace(codePoints: MutableList<Int>, allowed: (Int) -> Boolean = { true }): List<Int> {
         if (codePoints.isEmpty()) return codePoints
 
         val out = ArrayList<Int>(codePoints.size)
@@ -113,7 +137,7 @@ internal object Normalization {
         for (index in 1 until codePoints.size) {
             val codePoint = codePoints[index]
             val currentClass = UnicodeTables.combiningClass(codePoint)
-            val composite = composePair(starter, codePoint)
+            val composite = composePair(starter, codePoint, allowed)
             // Composable unless blocked: something between the starter and this character has a
             // combining class at least as high, or is itself a starter.
             if (composite != null && (lastClass < currentClass || lastClass == 0)) {
@@ -131,8 +155,11 @@ internal object Normalization {
         return out
     }
 
-    /** Compose one pair, by the Hangul formula or the inverted canonical table. */
-    private fun composePair(first: Int, second: Int): Int? {
+    /**
+     * Compose one pair, by the Hangul formula or the inverted canonical table. [allowed] can veto a
+     * composite from the table; a Hangul syllable is always allowed.
+     */
+    private fun composePair(first: Int, second: Int, allowed: (Int) -> Boolean): Int? {
         val leading = first - L_BASE
         if (leading in 0 until L_COUNT) {
             val vowel = second - V_BASE
@@ -143,7 +170,7 @@ internal object Normalization {
             val trailing = second - T_BASE
             if (trailing in 1 until T_COUNT) return first + trailing
         }
-        return UnicodeTables.compositions[UnicodeTables.pack(first, second)]
+        return UnicodeTables.compositions[UnicodeTables.pack(first, second)]?.takeIf(allowed)
     }
 }
 

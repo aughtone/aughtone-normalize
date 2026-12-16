@@ -32,7 +32,7 @@ gh api /repos/aughtone/aughtone-normalize/actions/organization-secrets --jq '.se
 **Pushing to `master` is what publishes.** Nothing else does. That push triggers `.github/workflows/publish.yml`, which tags the commit, creates a GitHub release, and uploads to Maven Central — so `master` should only ever receive a finished, version-bumped release.
 
 1. **Start the release branch** from `develop` — `release/v<version>`.
-2. **Bump the version** in `gradle/libs.versions.toml` — `versionName` under `[versions]`. Every module reads it. **Do this before `master` sees the merge**: the workflow greps that exact line to derive the tag name, so whatever the file says is what gets tagged and published.
+2. **Bump the version** in `gradle/libs.versions.toml` — `versionName` under `[versions]`. Every module reads it. **Do this before `master` sees the merge**: the workflow greps that exact line to derive the tag name, so whatever the file says is what gets tagged and published. Set `metadata.version` in each module's `SKILL.md` to the same version; `DependencySkillTest` fails until they agree.
 3. **Move the `CHANGELOG.md` entries** from `## [Unreleased]` into a new dated version heading, and update the link definitions at the bottom of the file.
 4. **Merge the release branch into `master`**, and back into `develop` so the version bump and changelog are not stranded on a branch.
 5. **Push `master`.** That push is the trigger. Push `develop` and any tags too.

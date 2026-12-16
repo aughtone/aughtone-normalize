@@ -25,7 +25,7 @@ Prefer needing no custom source set at all: put the shared implementation in `co
 
 ## Metadata compilation module names
 
-Both module build files carry a `metadata { compilations.all { ... moduleName = ... } }` block. It is a workaround for [KT-66568](https://youtrack.jetbrains.com/issue/KT-66568), where the KLIB resolver reports the same `uniquename` found in more than one library. Keep it on any new module in this suite, and remove it everywhere at once when the upstream issue is fixed — it is marked `XXX` in the build files for exactly that reason.
+Up to `0.0.6` every module build file carried a `metadata { compilations.all { ... moduleName = ... } }` block, a workaround for [KT-66568](https://youtrack.jetbrains.com/issue/KT-66568), where the KLIB resolver reports the same `uniquename` found in more than one library. It was removed in `0.0.7`. Kotlin 2.5.0 already gives each module's klib a distinct `unique_name`, such as `io.github.aughtone.normalize:common`, and the workaround had been appending the same root-project suffix to every module, so it contributed nothing to uniqueness. Do not add it to a new module. If the resolver error comes back, check the `unique_name` in the built klibs before reaching for the old block.
 
 ## Serialization
 

@@ -74,6 +74,14 @@ enum class Family(val label: String, val modificationsAllowed: Boolean) {
      * the release, not a broken assumption. See aughtone/aughtone-normalize#44.
      */
     Text("text", modificationsAllowed = true),
+
+    /**
+     * Character properties published as queries under ADR-0004, such as Script. A query is not a policy:
+     * it answers from whichever Unicode release the library carries and mints no identity, so a later
+     * release changing a value is the expected behaviour of the surface rather than a broken promise.
+     * Modifications are reported, and the release notes say what moved.
+     */
+    Property("property", modificationsAllowed = true),
 }
 
 /** What changed between a checked-in baseline and a regeneration. */

@@ -19,7 +19,7 @@ Every normalizer in the roster is built: email, credit-card/PAN, IBAN, IPv4, IPv
 | Module | Coordinate | What it does |
 |---|---|---|
 | `:quodlibet` | `io.github.aughtone.normalize:quodlibet` | every normalizer that carries no lookup table of its own: email and its pieces, credit-card/PAN, IBAN, IPv4, IPv6 and networks, MAC addresses, UUIDs and usernames, each with named frozen policies and typed, value-free errors. It depends on `:ubilibet`, because an address's domain is normalized as a domain — a caller touching no domain ships none of those tables |
-| `:unicode` | `io.github.aughtone.normalize:unicode` | configurable text normalization — trim, spaces, case, case folding, NFC/NFD/NFKC/NFKD — over ASCII or against tables frozen from a pinned Unicode release, never the platform's; its Android artifact bundles a lint check for rules written out of order |
+| `:unicode` | `io.github.aughtone.normalize:unicode` | configurable text normalization — trim, spaces, case, case folding, NFC/NFD/NFKC/NFKD, NFKC_Casefold, a search key — over ASCII or against tables frozen from a pinned Unicode release, never the platform's; its Android artifact bundles a lint check for rules written out of order |
 | `:ubilibet` | `io.github.aughtone.normalize:ubilibet` | every hostname and domain, ASCII included, under UTS-46 with Punycode, URLs, and validating ToUnicode for display — the full IDNA conformance suite passes on every target |
 | `:confusables` | `io.github.aughtone.normalize:confusables` | UTS-39 skeletons for spoof detection, including the bidirectional algorithm the standard defines them through, and a query for invisible characters — zero-width spaces, bidi overrides, tag characters |
 | `:phone` | `io.github.aughtone.normalize:phone` | phone numbers to E.164, with the region on the policy so a country code is never guessed |
@@ -43,12 +43,27 @@ Four more things move in `0.0.4`, and only the first changes bytes. **Whitespace
 
 **Moving from `0.0.6`?** Nothing you call changes and **no canonical bytes do**, but **which phone numbers a policy accepts can**. The libphonenumber metadata moves to 9.0.45, and validity is part of what `:phone` asks: a number in a range a region has since retired is now refused by a strict policy where it used to be accepted, and the trailing-group guard can stop firing for the same reason, so a lenient policy can accept input it used to refuse as an ambiguous extension — `+263 1312345-6` is now `+26313123456`. Every token you already stored is still correct and still matches, which is why no policy version moves. If you store tokens derived from raw phone input, prefer the strict policies and re-check anything you re-read. Everything else in `0.0.7` is additive: a public `DefaultIgnorable` query in `:confusables` for finding invisible characters, and a Windows native target, `mingwX64`, in every module.
 
+**Moving from `0.0.7`?** Every text policy is now idempotent - normalizing a normalized value returns it unchanged - and fixing that changes some ids and, for a narrow set of inputs, some bytes:
+
+- **Some text policy ids change.** A text policy that combines a space rule with `nfkc`, `nfkd` or `removeMarks`, or a case rule with `nfkc` or `nfkd`, gets a new id, because its rules now run in a different order: `text.u17:space.trimmed:nfkc` is now `text.u17:nfkc:space.trimmed`. **Keep the id you stored.** Every id `0.0.7` could produce still resolves to exactly the bytes it was derived under. Normalize new values under the new id, and never rewrite a stored id into the new spelling.
+- **Some outputs change under an unchanged id,** only for input whose old output was not idempotent: a combining mark between Hangul jamo, marks separated by a deleted character, or a precomposed letter with no simple case mapping under a case rule and a removal rule.
+- **A few inputs are now refused:**
+  - `removeSpace()` with `keepAlnumSpaced()`;
+  - a URL host holding a colon outside an IPv6 literal;
+  - a phone number with its national prefix written twice, such as `+43 001 58058-0`.
+
+  No accepted URL's or number's bytes change.
+- **The IPv6 policies with `ipv4.mapped` or `ipv4.nat64` now accept the dotted quad they write.**
+- **A text policy with more than one rule takes about twice as long,** because it confirms its result is stable. [#61](https://github.com/aughtone/aughtone-normalize/issues/61) tracks getting that back.
+
+New in this release: `nfkc.casefold`, the search key `SearchFoldedU17`, and `UnicodeScript`. See the changelog for the rest.
+
 ```kotlin
 // build.gradle.kts
 kotlin {
     sourceSets {
         commonMain.dependencies {
-            implementation("io.github.aughtone.normalize:quodlibet:0.0.7")
+            implementation("io.github.aughtone.normalize:quodlibet:0.0.8")
         }
     }
 }
@@ -59,7 +74,7 @@ Or with a version catalog:
 ```toml
 # gradle/libs.versions.toml
 [versions]
-aughtone-normalize = "0.0.7"
+aughtone-normalize = "0.0.8"
 
 [libraries]
 aughtone-normalize-quodlibet = { module = "io.github.aughtone.normalize:quodlibet", version.ref = "aughtone-normalize" }
@@ -142,13 +157,23 @@ normalizeText(value, caseless)
     .onFailure { error -> log(error) }          // a typed, value-free TextNormalizationError
 ```
 
-`normalizeText` is one configurable normalizer for general text fields. The rules are `stripControl`, `trim`, `collapseSpace`, `removeSpace`, `lowercase`, `uppercase`, `casefold`, the four normalization forms, `removeMarks`, `keepAlnum` with its spacing alternative `keepAlnumSpaced`, and `nonEmpty`, and each runs over the character set of the block it sits in: `ascii { }` touches only ASCII, `unicode { }` uses tables frozen from the named Unicode release and shipped with the library, never the platform's. A new OS release cannot change what your application produces, and a new Unicode release is a new policy (`text.u18…`), never a changed one.
+`normalizeText` is one configurable normalizer for general text fields. The rules are `stripControl`, `trim`, `collapseSpace`, `removeSpace`, `lowercase`, `uppercase`, `casefold`, the four normalization forms and `nfkcCasefold`, `removeMarks`, the search rules (`foldLetters`, `removeDiacritics`, `removeKanaVoicing`, `foldDashes`, `foldDigits`), `keepAlnum` with its spacing alternative `keepAlnumSpaced`, and `nonEmpty`, and each runs over the character set of the block it sits in: `ascii { }` touches only ASCII, `unicode { }` uses tables frozen from the named Unicode release and shipped with the library, never the platform's. A new OS release cannot change what your application produces, and a new Unicode release is a new policy (`text.u18…`), never a changed one.
 
-**Rules always run in one fixed order** — strip control characters, trim, spaces, case, normalization form, remove combining marks, keep only letters and digits, then the non-empty check — however you write them, so the same rules always produce the same bytes and one configuration has one id. Writing them in a different order still works, and is reported two ways: at runtime through `policy.warnings` and `TextPolicy.warningHandler` (printed by default, replaceable or silenceable), and in the editor by the `TextPolicyRuleOrder` lint check that ships inside the `:unicode` Android artifact. The lint check needs no setup in a build with an Android target, where Android Studio underlines the builder and `./gradlew lint` reports it; JVM-only, iOS and web builds get the runtime warning.
+**Rules always run in one fixed order** — strip control characters, trim, spaces, case, normalization form, remove combining marks, keep only letters and digits, then the non-empty check — however you write them, so the same rules always produce the same bytes and one configuration has one id. Two moves keep every policy idempotent, so normalizing a normalized value never changes it. The space rules run after the normalization form and mark removal when the policy holds `nfkc`, `nfkd`, `nfkcCasefold` or `removeMarks`, which can create or expose whitespace: `text.u17:nfkc:space.trimmed`. A case rule runs after `nfkc` or `nfkd`, which can produce capitals: `text.u17:nfkc:case.folded`. The form also runs again after any later rule that deletes characters or changes case, and `removeSpace` cannot be combined with `keepAlnumSpaced`. Writing them in a different order still works, and is reported two ways: at runtime through `policy.warnings` and `TextPolicy.warningHandler` (printed by default, replaceable or silenceable), and in the editor by the `TextPolicyRuleOrder` lint check that ships inside the `:unicode` Android artifact. The lint check needs no setup in a build with an Android target, where Android Studio underlines the builder and `./gradlew lint` reports it; JVM-only, iOS and web builds get the runtime warning.
 
-The id states the Unicode release once and only when a rule uses it: `text:space.trimmed:case.lower` is all ASCII, `text.u17:space.trimmed:case.lower.ascii` marks the one ASCII rule inside a Unicode policy. `NfkcU17`, `NfkdU17` and the `nfkc`/`nfkd` rules are deliberately lossy — a ligature becomes its letters and cannot be turned back — so they are for search, not for a token you expect to round-trip. Named presets such as `TextPolicy.NfcU17`, `TrimLowercase` and `CaselessU17` are conveniences for common configurations, nothing more.
+The id states the Unicode release once and only when a rule uses it: `text:space.trimmed:case.lower` is all ASCII, `text.u17:space.trimmed:case.lower.ascii` marks the one ASCII rule inside a Unicode policy. `NfkcU17`, `NfkdU17` and the `nfkc`/`nfkd` rules are deliberately lossy — a ligature becomes its letters and cannot be turned back — so they are for search, not for a token you expect to round-trip. `NfkcCasefoldU17` (`text.u17:nfkc.casefold`) goes one step further for a search key: it is the Unicode NFKC_Casefold mapping, which folds compatibility forms and case and removes default-ignorable characters such as a soft hyphen or a zero-width joiner, in one step. It matches ICU's `nfkc_cf` normalizer at the same Unicode release, and it is not the same as `casefold()` followed by `nfkc()`, which keeps those invisible characters and leaves a capital that only appears after compatibility folding, such as `ᴬ` becoming `A`.
+
+**`TextPolicy.SearchFoldedU17` is a search key** - `résumé`, `RESUME` and `ｒｅｓｕｍｅ` are `resume`, `Jørn` is `jorn`, `Straße` is `strasse`, and `a—b` is `a-b`. It is NFKC_Casefold plus four rules, each of which can be left out or used on its own:
+- `foldLetters()` folds `ø`, `đ`, `ł` and `æ` to the letters the Unicode Collation Algorithm treats them as;
+- `removeDiacritics()` removes the Unicode `Diacritic` characters, keeping the vowel signs of the Indic scripts;
+- `foldDashes()` folds dashes to `-`;
+- `foldDigits()` folds every script's digits to `0`-`9`.
+
+Kana voicing marks are kept unless you add `removeKanaVoicing()`. Every part is derived from pinned Unicode data, and no standard defines a search fold, so this one is the suite's own - see [ADR-0006](docs/knowledge/decisions/ADR-0006-folding-text-for-search.md). It is lossy by design: an index key, never a stored value. Named presets such as `TextPolicy.NfcU17`, `TrimLowercase` and `CaselessU17` are conveniences for common configurations, nothing more.
 
 This is not an identifier normalizer: emails, domains, phone numbers and handles have their own.
+
+**Which script a character belongs to is a query, not a rule.** `UnicodeScript` answers from the pinned `Script` and `Script_Extensions` properties, mints no id and rewrites nothing. `UnicodeScript.of(0x0627)` is `"Arabic"`, `extensionsOf(0x30FC)` is `{"Hiragana", "Katakana"}`, and `shortNameOf("Arabic")` is `"Arab"`. Names are the Unicode data's own spelling, as strings rather than an enum, so a new script in a later release breaks no `when`. Like every query here, the answers track the Unicode release the library carries rather than staying frozen, so record `UnicodeScript.UNICODE_VERSION` beside anything you derive from them.
 
 ### IP Addresses and Networks (`:quodlibet`)
 ```kotlin

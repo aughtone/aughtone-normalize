@@ -4,7 +4,7 @@ RAD-0001 · 2026-09-07
 Keywords: same email hashes differently on iOS and Android, blind tokenization, breach-safe token, why not NFC, why not java.text.Normalizer, Gmail dots and plus addressing, IDNA ToASCII, Unicode version drift, canonical email, hash mismatch across app versions, why not libphonenumber for this
 Measured against: Kotlin 2.4.0, AGP 9.2.1 (lint 32.2.1), `io.github.aughtone:types` 3.4.0, `io.github.aughtone:phonenumber` 0.0.2, Unicode 17.0.0, targets jvm / android / iosX64 / iosArm64 / iosSimulatorArm64 / js / wasmJs / linuxX64, 2026-09-12. The suite's tests run green across jvm, js, wasmJs and iosSimulatorArm64 — 477 executions of the same suites on four runtimes — including three standards conformance suites: `NormalizationTest.txt`, `IdnaTestV2.txt`, and `BidiCharacterTest.txt` (in full on JVM, a deterministic sample elsewhere). `linuxX64` runs on CI; `iosX64` is compiled and linked but not executed, for want of an Intel runner.
 
-The settled rules that came out of this are written up as [Normalization Suite Structure](Specifications-DOC-0001-Normalization-Suite); this record is the reasoning behind them and the questions still open.
+The settled rules that came out of this are written up as [Normalization Suite Structure](Specifications-Normalization-Suite); this record is the reasoning behind them and the questions still open.
 
 ## Question
 
@@ -40,24 +40,24 @@ The wider question is whether that constraint generalizes: phone, domain and URL
 
 ## Open questions
 
-- ~~Whether `:unicode` **vendors** a frozen NFC/UTS-46 implementation or **generates its own** tables from the public UCD.~~ **Settled** — generate from the UCD, see [ADR-0002](Decisions-ADR-0002-Generating-The-Unicode-Tables). The delta packaging and the material-change check both depend on it.
+- ~~Whether `:unicode` **vendors** a frozen NFC/UTS-46 implementation or **generates its own** tables from the public UCD.~~ **Settled** — generate from the UCD, see [ADR-0002](Decisions-Generating-The-Unicode-Tables). The delta packaging and the material-change check both depend on it.
 - ~~Whether NFKC/NFKD ship in the first `:unicode` cut or a follow-up.~~ **Settled** — all four forms shipped together. The generator produces the canonical and compatibility data in one pass, and the lossiness is handled by labelling it loudly on the policies and in the README rather than by withholding them.
 - ~~Major versus major.minor Unicode version naming (`V17` against `V170`).~~ **Settled** — major only, as `U17` in a constant and `u17` in an id, with the minor appended only when it is not zero (`u15-1`). `U` is the data version and `V` the policy version, which is why they no longer share a letter.
 
-The phone region question that came out of building the roster is also settled — two policies, `E164` and `e164ForRegion(region)`, neither ever defaulting: [ADR-0001](Decisions-ADR-0001-Supplying-A-Region-To-The-Phone-Normalizer).
+The phone region question that came out of building the roster is also settled — two policies, `E164` and `e164ForRegion(region)`, neither ever defaulting: [ADR-0001](Decisions-Supplying-A-Region-To-The-Phone-Normalizer).
 
 Every question raised here has now settled, and the decisions they produced are ADR-0001 through ADR-0003.
 
 ## Recommendation
 
-Build the suite as the family of modules described in [DOC-0001](Specifications-DOC-0001-Normalization-Suite), in this order:
+Build the suite as the family of modules described in [DOC-0001](Specifications-Normalization-Suite), in this order:
 
 1. ~~**Publish `0.0.1`**~~ — **done, 2026-09-08.** `io.github.aughtone.normalize:email:0.0.1` and `:common:0.0.1` are on Maven Central.
-2. ~~**Build domain normalization**~~ — **done.** The Unicode table generator, then NFC in `:unicode`, then hostnames, domains and punycode in `:ubilibet`. The modules are bundled by the data each one carries, not one per normalizer: [ADR-0003](Decisions-ADR-0003-Bundling-Modules-By-Weight).
+2. ~~**Build domain normalization**~~ — **done.** The Unicode table generator, then NFC in `:unicode`, then hostnames, domains and punycode in `:ubilibet`. The modules are bundled by the data each one carries, not one per normalizer: [ADR-0003](Decisions-Bundling-Modules-By-Weight).
 3. ~~**Build `:phone`**~~ — **done**, on `aughtone-phonenumber`.
-4. ~~**Move email into `:quodlibet` and add the remaining normalizers**~~ — **done.** The roster in [DOC-0001](Specifications-DOC-0001-Normalization-Suite#normalizer-roster) is complete, with one entry declined: slug is a display artifact rather than an identity, and it is [out of scope](Reference-Out-Of-Scope-Slug-Normalization).
+4. ~~**Move email into `:quodlibet` and add the remaining normalizers**~~ — **done.** The roster in [DOC-0001](Specifications-Normalization-Suite#normalizer-roster) is complete, with one entry declined: slug is a display artifact rather than an identity, and it is [out of scope](Reference-Out-Of-Scope-Slug-Normalization).
 
-The roster is built, so what remains is maintenance rather than construction: a new Unicode release regenerates the tables ([DOC-0006](Guides-DOC-0006-Regenerating-The-Unicode-Tables)), and a new normalizer joins the module whose weight it shares.
+The roster is built, so what remains is maintenance rather than construction: a new Unicode release regenerates the tables ([DOC-0006](Guides-Regenerating-The-Unicode-Tables)), and a new normalizer joins the module whose weight it shares.
 
 **What would change the answer:** a Unicode release that modifies rather than adds a *normalization* mapping would break the additive-delta assumption for `:unicode` and force a rethink of the packaging. Confusable mappings already carry no such guarantee, which is why `:confusables` cannot assume it. A standards-track specification for provider-level address equivalence would reopen the provider-rules question — but only a standard would, not a provider's own documentation.
 
@@ -69,11 +69,11 @@ The roster is built, so what remains is maintenance rather than construction: a 
 
 `0.0.4` renames **every** policy id: links join with `:` rather than `+`, names drop their hyphens, and a link that acts on the value reads `<subject>.<what was done>` — `text.u17:space.trimmed:case.folded:nfc`, `ipv4.quad.dotted:block.24`. One behaviour changes with it: the email base keeps the `+`-subaddress and removing it becomes the option `email:subaddress.removed`, because no domain can be asked whether a tag is part of an account. Bytes are unchanged throughout, `0.0.3` ids are withdrawn rather than aliased, and it was affordable only because both known consumers confirmed they held no stored tokens. See aughtone/aughtone-normalize#29.
 
-`0.0.1` (2026-09-08) published `:common` and `:email` only. The email normalizer has since moved into `:quodlibet` per [ADR-0003](Decisions-ADR-0003-Bundling-Modules-By-Weight), keeping its package, its type names and its canonical output; `email:0.0.1` remains on Central and is not republished. That move and the rename of `EmailPolicy.Lenient` are the two breaking changes in `0.0.2`, taken deliberately while the suite is alpha and every known consumer can be told directly.
+`0.0.1` (2026-09-08) published `:common` and `:email` only. The email normalizer has since moved into `:quodlibet` per [ADR-0003](Decisions-Bundling-Modules-By-Weight), keeping its package, its type names and its canonical output; `email:0.0.1` remains on Central and is not republished. That move and the rename of `EmailPolicy.Lenient` are the two breaking changes in `0.0.2`, taken deliberately while the suite is alpha and every known consumer can be told directly.
 
 The Unicode data is pinned at **17.0.0**, checked in with its checksums under `ucd/`, and every frozen table is generated from it. `./gradlew check` fails if a checked-in table stops matching that data, or if a regeneration would modify an existing normalization mapping rather than add one.
 
-Releases are cut by pushing to `master`, which triggers the publish workflow; see [Publishing a Release](Guides-DOC-0005-Publishing). The Maven Central and signing credentials are **organization** secrets on the GitHub org rather than repository secrets, and on a Free plan those resolve only for **public** repositories — which is why this repository had to be made public before the first publish would work.
+Releases are cut by pushing to `master`, which triggers the publish workflow; see [Publishing a Release](Guides-Publishing). The Maven Central and signing credentials are **organization** secrets on the GitHub org rather than repository secrets, and on a Free plan those resolve only for **public** repositories — which is why this repository had to be made public before the first publish would work.
 
 The suite depends on `io.github.aughtone:types` `3.4.0`, whose `Outcome` is `Success(data)` or `Failure(exception: Throwable)`, built via `runOutcome { }` (throw to fail). Consume it through its own API rather than a `when`: `onSuccess { }` and `onFailure { }` (which receives the `Failure`, so the throwable is `it.exception`), `dataOrNull()`, `dataOrThrow()`, `fold`, `map`, `mapCatching`, and the extensions `recover` and `dataOrElse`. *Renamed in `4.1.0` to match `kotlin.Result`:* those three accessors are now `getOrNull()`, `getOrThrow()` and `getOrElse { }`, and the failure callbacks receive the `Throwable` itself rather than the `Failure` wrapper, so `it.exception` becomes `it`. The names above are what this document was written against and are kept so the reasoning still reads. `Outcome.Error` survives there only as a deprecated typealias to `Failure`; this suite uses `Failure` throughout and should not reintroduce the old name.
 

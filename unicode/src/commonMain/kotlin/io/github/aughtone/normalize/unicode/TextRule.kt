@@ -3,9 +3,12 @@ package io.github.aughtone.normalize.unicode
 /**
  * One text rule, and where it runs.
  *
- * @property rank The rule's place in the fixed application order. **Frozen**: two callers enabling the
- * same rules must produce the same bytes whatever order they wrote them in, and a stored id lists its
- * rules in this order. Rules sharing a rank are alternatives - two of them in one policy contradict.
+ * @property rank The rule's group: rules sharing a rank are alternatives, and two of them in one policy
+ * contradict. For the rules published up to `0.0.7` it is also their place in the order, times ten.
+ * @property order The rule's place in the application order. **Frozen**: two callers enabling the same
+ * rules must produce the same bytes whatever order they wrote them in, and a stored id lists its rules in
+ * this order. The space and case rules have a second place, which they take in a policy holding a rule
+ * that would undo them - see [placeSpaceRulesLate] and [placeCaseLate].
  * @property link The rule's name in a policy id.
  * @property unicodeOnly True for a rule that has no ASCII meaning and needs a Unicode release.
  * @property characterSet True for a rule whose behaviour depends on the character set it runs in;
@@ -16,6 +19,7 @@ internal enum class TextRule(
     val link: String,
     val unicodeOnly: Boolean,
     val characterSet: Boolean,
+    val order: Int = rank * 10,
 ) {
     StripControl(0, "control.removed", unicodeOnly = false, characterSet = true),
     Trim(1, "space.trimmed", unicodeOnly = false, characterSet = true),
@@ -28,15 +32,112 @@ internal enum class TextRule(
     Nfd(4, "nfd", unicodeOnly = true, characterSet = true),
     Nfkc(4, "nfkc", unicodeOnly = true, characterSet = true),
     Nfkd(4, "nfkd", unicodeOnly = true, characterSet = true),
+    NfkcCasefold(4, "nfkc.casefold", unicodeOnly = true, characterSet = true),
     RemoveMarks(5, "mark.removed", unicodeOnly = true, characterSet = true),
+    RemoveDiacritics(5, "diacritic.removed", unicodeOnly = true, characterSet = true),
+    RemoveKanaVoicing(8, "kana.unvoiced", unicodeOnly = true, characterSet = true, order = 51),
+    FoldDashes(9, "dash.folded", unicodeOnly = true, characterSet = true, order = 52),
+    FoldDigits(10, "digit.folded", unicodeOnly = true, characterSet = true, order = 53),
+    FoldLetters(11, "letter.folded", unicodeOnly = true, characterSet = true, order = 44),
     KeepAlnum(6, "alnum.only", unicodeOnly = false, characterSet = true),
     KeepAlnumSpaced(6, "alnum.only.spaced", unicodeOnly = false, characterSet = true),
     NonEmpty(7, "empty.refused", unicodeOnly = false, characterSet = false),
     ;
 
+    /** True for the case rules: lowercase, uppercase and case folding. */
+    val isCaseRule: Boolean get() = this == Lowercase || this == Uppercase || this == Casefold
+
+    /**
+     * True for the compatibility forms, which can produce characters a case rule would change: `\u3392`
+     * SQUARE MHZ becomes `MHz`, so a case rule run before NFKC does not hold for its result.
+     */
+    val isCompatibilityForm: Boolean get() = this == Nfkc || this == Nfkd
+
+    /** True for the rules that act on whitespace: trimming it, collapsing it and removing it. */
+    val isSpaceRule: Boolean get() = this == Trim || this == CollapseSpace || this == RemoveSpace
+
+    /**
+     * True for a rule that can create whitespace or bring two runs of it together, so that a space rule
+     * which ran before it no longer holds afterwards. Compatibility forms map characters such as U+00A8
+     * DIAERESIS to a space and a combining mark, and removing marks or default-ignorables can leave the
+     * spaces either side of them adjacent. The canonical forms and the case rules never do either.
+     */
+    val movesWhitespace: Boolean
+        get() = this == Nfkc || this == Nfkd || this == NfkcCasefold || this == RemoveMarks || this == RemoveDiacritics ||
+            this == RemoveKanaVoicing
+
+    /**
+     * True for a rule published in `0.0.7` or earlier. Only a policy made entirely of these can have a
+     * stored id in the order that release used - see `TextPolicy.parse`.
+     */
+    val existedIn007: Boolean
+        get() = this != NfkcCasefold && this != RemoveDiacritics && this != RemoveKanaVoicing && this != FoldDashes &&
+            this != FoldDigits && this != FoldLetters
+
+    /**
+     * Where this rule runs: its [rank], except that a space rule in a policy where [placeSpaceRulesLate]
+     * holds runs at [LATE_SPACE_RANK], after the forms and mark removal and before the keep-set rules.
+     * Scaled by ten so the late place fits between two frozen ranks without renumbering either: the space
+     * rules land at 55 and 56, after `mark.removed` at 50 and before the keep-set rules at 60, leaving room
+     * for later rules that also belong between the two.
+     */
+    fun position(spacesLate: Boolean, caseLate: Boolean = false): Int = when {
+        spacesLate && isSpaceRule -> LATE_SPACE_RANK * 10 + 5 + (rank - Trim.rank)
+        caseLate && isCaseRule -> LATE_CASE_POSITION
+        else -> order
+    }
+
     companion object {
+        /**
+         * The rank the space rules take when they run late: just after `mark.removed` (5), before the
+         * keep-set rules (6). Trim then collapse-or-remove, as early.
+         */
+        const val LATE_SPACE_RANK = 5
+
+        /**
+         * Where a case rule runs when it runs late: after the form (40) and `letter.folded` (44), before
+         * `mark.removed` and `diacritic.removed` (50). See [placeCaseLate].
+         */
+        const val LATE_CASE_POSITION = 45
+
+        /**
+         * Whether a policy holding [rules] runs its case rule after the normalization form: it has a case
+         * rule and a compatibility form or `letter.folded`. Run first, the case rule would not hold for the
+         * result - NFKC turns `\u3392` into `MHz` after the folding has already happened, and `\u00DF`, which
+         * has no simple uppercase, folds to `ss`. The canonical forms never produce a character a case rule
+         * would change, so with them the case rule stays first and the id is unchanged.
+         *
+         * The late case rule runs after `letter.folded` and before `diacritic.removed` and `mark.removed`,
+         * because full case folding can itself produce a combining mark: `\u0130` folds to `i` and U+0307.
+         */
+        fun placeCaseLate(rules: Collection<TextRule>): Boolean =
+            rules.any { it.isCaseRule } && (rules.any { it.isCompatibilityForm } || FoldLetters in rules)
+
+        /**
+         * True for a rule that, run after the normalization form, can leave text that is no longer in
+         * that form, so the form runs again after it: a case rule (folding can produce sequences that
+         * compose), `letter.folded` (a letter it replaces can compose with a mark after it), and every rule
+         * that deletes characters - `mark.removed`, `diacritic.removed`, `kana.unvoiced`, `space.removed`
+         * and the keep-set rules - because what was either side of a deleted character can compose, as Hangul jamo
+         * do, or arrive out of canonical order, as two combining marks separated by a soft hyphen do.
+         */
+        fun disturbsForm(rule: TextRule): Boolean =
+            rule.isCaseRule || rule == RemoveMarks || rule == RemoveSpace || rule == KeepAlnum || rule == KeepAlnumSpaced ||
+                rule == RemoveDiacritics || rule == RemoveKanaVoicing || rule == FoldLetters
+
         /** The rule an id link names, ignoring any `.ascii` marker, or `null` if none does. */
         fun ofLink(link: String): TextRule? = entries.firstOrNull { it.link == link }
+
+        /**
+         * Whether a policy holding [rules] runs its space rules late: it has a space rule, and a rule that
+         * can create or expose whitespace after it. Run early there, a space rule would not hold for the
+         * result - `space.trimmed:nfkc` would turn `\u00A8b` into ` \u0308b`, with a leading space - and
+         * normalizing the result again would change it. Late, the policy is idempotent. Where no such rule
+         * is present the two places produce the same bytes, so the space rules stay early and the id is
+         * what it always was.
+         */
+        fun placeSpaceRulesLate(rules: Collection<TextRule>): Boolean =
+            rules.any { it.isSpaceRule } && rules.any { it.movesWhitespace }
     }
 }
 
@@ -63,9 +164,25 @@ internal data class ConfiguredRule(val rule: TextRule, val ascii: Boolean) {
         TextRule.Nfd -> Normalization.decompose(value, compatibility = false)
         TextRule.Nfkc -> Normalization.compose(value, compatibility = true)
         TextRule.Nfkd -> Normalization.decompose(value, compatibility = true)
+        // UAX #44 defines the string form as each code point's mapping followed by NFC: the per-character
+        // mappings are each in NFKC already, but two of them side by side may still compose or reorder.
+        TextRule.NfkcCasefold -> Normalization.compose(map(value) { TextData.nfkcCasefold(it) }, compatibility = false)
         TextRule.RemoveMarks -> filter(value) { !TextData.isMark(it) }
         TextRule.KeepAlnum -> keepAlnum(value, spaceTheRest = false)
         TextRule.KeepAlnumSpaced -> keepAlnum(value, spaceTheRest = true)
+        TextRule.RemoveDiacritics -> Normalization.compose(
+            filter(Normalization.decompose(value, compatibility = false)) { !SearchData.isDiacritic(it) || it in SearchData.KANA_VOICING },
+            compatibility = false,
+        )
+        TextRule.RemoveKanaVoicing -> Normalization.compose(
+            filter(Normalization.decompose(value, compatibility = false)) { it !in SearchData.KANA_VOICING },
+            compatibility = false,
+        )
+        TextRule.FoldDashes -> map(value) { if (SearchData.isDash(it)) HYPHEN_MINUS else null }
+        TextRule.FoldDigits -> map(value) { codePoint -> SearchData.decimalDigit(codePoint)?.let { intArrayOf(DIGIT_ZERO + it) } }
+        // On the canonical decomposition, so a letter inside a precomposed character is folded too:
+        // `\u01FF` is `\u00F8` and an acute, and becomes `o` and the acute, which compose to `\u00F3`.
+        TextRule.FoldLetters -> Normalization.compose(map(Normalization.decompose(value, compatibility = false)) { SearchData.letterFold(it) }, compatibility = false)
         TextRule.NonEmpty -> value.also { if (it.isEmpty()) throw TextNormalizationError.Empty() }
     }
 
@@ -178,6 +295,8 @@ internal data class ConfiguredRule(val rule: TextRule, val ascii: Boolean) {
         if (codePoint in 'a'.code..'z'.code) intArrayOf(codePoint - CASE_OFFSET) else null
 
     private companion object {
+        val HYPHEN_MINUS = intArrayOf(0x2D)
+        const val DIGIT_ZERO = 0x30
         const val SPACE = 0x20
         const val CASE_OFFSET = 0x20
         const val ASCII_MAX = 0x7F

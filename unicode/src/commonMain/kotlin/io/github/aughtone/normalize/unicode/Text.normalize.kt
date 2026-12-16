@@ -15,7 +15,8 @@ import io.github.aughtone.types.outcome.runOutcome
  * - **Frozen data, never the platform's:** the tables come from a pinned Unicode release and ship with
  *   the library, so the same input yields the same bytes on every platform and in an app built years
  *   ago. Calling a platform normalizer here would reintroduce exactly the drift this suite removes.
- * - **Idempotent:** normalizing an already-normalized string returns it unchanged.
+ * - **Idempotent:** normalizing an already-normalized string returns it unchanged, under every policy -
+ *   true since `0.0.8`, which reordered and re-ran rules where it was not (see [TextPolicy]).
  *
  * ```
  * normalizeText(value, TextPolicy { ascii { trim(); lowercase() } })

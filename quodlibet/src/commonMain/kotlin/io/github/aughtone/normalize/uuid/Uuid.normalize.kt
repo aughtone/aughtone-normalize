@@ -25,6 +25,12 @@ import io.github.aughtone.types.outcome.runOutcome
  * ordinary canonical UUID. Braces and `urn:uuid:` are refused under that mode: only string-form APIs produce
  * them, and those already put the bytes in order, so swapping one would silently produce a different UUID.
  *
+ * **That mode is the one policy in the suite whose output must never be fed back to it.** Its output is a
+ * UUID in ordinary order, not a byte dump, and reading it as one swaps the fields back, so normalizing a
+ * stored value again under `bytes.guid` produces a different UUID. A value already normalized is in
+ * ordinary order: re-normalize it under the plain policy, [UuidPolicy.Hex], which reads it as it is. Use
+ * `bytes.guid` only at the boundary where the raw dump arrives.
+ *
  * ```
  * normalizeUuid("{919108F7-52D1-4320-9BAC-F847DB4148A8}", UuidPolicy.Hex)
  *     .onSuccess { normalized -> store(normalized.canonical) }   // "919108f7-52d1-4320-9bac-f847db4148a8"

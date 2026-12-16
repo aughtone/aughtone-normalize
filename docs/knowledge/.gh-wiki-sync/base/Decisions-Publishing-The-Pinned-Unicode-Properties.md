@@ -1,17 +1,17 @@
 # Publishing the pinned Unicode properties
 
-ADR-0004 · 2026-12-06 · Status: accepted
+ADR-0004 · 2026-12-06 · Status: accepted · amended 2026-12-16, the pinned set grew
 Keywords: is there a public isDefaultIgnorable, how do I read a Unicode property, general category lookup, bidi class lookup, why is the table internal, why does this return a String and not an enum, why no enum for general category, analysis surface, inspection API, property oracle, DefaultIgnorable, UNICODE_VERSION, detect do not repair, Trojan Source, zero width space
 
 ## Context
 
-The suite pins eighteen Unicode properties from UCD 17.0.0 by the [ADR-0002](Decisions-ADR-0002-Generating-The-Unicode-Tables) generator, and until now kept every one of them `internal`. A consumer needing any of these answers had to carry the same UCD data again and process it again in a second library, while a pinned, checksum-verified and tested copy sat here.
+The suite pins eighteen Unicode properties from UCD 17.0.0 by the [ADR-0002](Decisions-Generating-The-Unicode-Tables) generator, and until now kept every one of them `internal`. A consumer needing any of these answers had to carry the same UCD data again and process it again in a second library, while a pinned, checksum-verified and tested copy sat here.
 
 That is waste, and the maintainer's decision was that it should stop: this library already knows what these values are and already cares about them, so it should offer a facility for others to use them. The question this record answers is not *whether* but **which properties, in what shape** — because answering that once is cheaper than answering it eighteen times, each instance setting a precedent the next has to live with.
 
 **The suite's every other output is a frozen canonical form under a policy id.** A property query is not that: it has no output to freeze and mints no identity. So the real tension is that publishing one makes this library a Unicode property oracle as well as a normalizer, and the next request is for another property. The rule below is what stops that from being decided case by case by whoever happens to be holding the request.
 
-**Three constraints were already settled elsewhere and are not reopened here.** Where a table lives is [ADR-0003](Decisions-ADR-0003-Bundling-Modules-By-Weight): a table needed by more than one module lives in `:unicode`, one needed by exactly one lives in that module — so a query surface is distributed across the modules that own the tables, never gathered into a new coordinate. What a caller *carries* is ADR-0003's amendment: *"carrying is what the toolchain cannot strip, not what appears in a POM"* — the tables are `by lazy`, so unreferenced ones are removed by dead-code elimination on JS and wasm, by R8 on Android, and never loaded on the JVM. And the epoch is already in the data: every generated object declares `const val UNICODE_VERSION`.
+**Three constraints were already settled elsewhere and are not reopened here.** Where a table lives is [ADR-0003](Decisions-Bundling-Modules-By-Weight): a table needed by more than one module lives in `:unicode`, one needed by exactly one lives in that module — so a query surface is distributed across the modules that own the tables, never gathered into a new coordinate. What a caller *carries* is ADR-0003's amendment: *"carrying is what the toolchain cannot strip, not what appears in a POM"* — the tables are `by lazy`, so unreferenced ones are removed by dead-code elimination on JS and wasm, by R8 on Android, and never loaded on the JVM. And the epoch is already in the data: every generated object declares `const val UNICODE_VERSION`.
 
 **One fact that earlier write-ups of this question got wrong.** It was asserted that the encoded strings and `RangeTable` are internal, as a state to be preserved. `RangeTable` is not internal and was not when that was written: it is public in `:unicode` behind `@RequiresOptIn(InternalNormalizeApi, level = ERROR)`, alongside `UnicodeProperties`, which already exposes `combiningClass`, `isVirama`, `bidiClass`, `pairedBracket` and `mirrorGlyph`. So a caller willing to write the opt-in can already decode a pinned table. The *encoded strings* are genuinely internal, the generated objects being `internal object`. The opt-in's own documentation says what that status means — nothing marked with it carries the suite's stability promise, and a caller who opts in is choosing to track this repository rather than its published contract. That is the right home for a precedent and the wrong foundation for a security gate, which is the distinction this record has to keep.
 
@@ -57,9 +57,9 @@ The cost is real and accepted: a caller comparing against `"Lu"` gets no compile
 
 The reason is that for this class of problem the repair *is* the vulnerability. `／etc/passwd` written with a fullwidth solidus is inert text until NFKC turns it into `/etc/passwd`. `rm<ZWSP>-rf` is not a command until the zero-width space is stripped. A caller inspecting text before executing, dialling or resolving it wants to know and stop, and a library that helpfully produces the cleaned-up string has manufactured the dangerous value and handed it over with the refusal already passed. A rewriting rule would also mint a policy id, which is a larger commitment than a query — but the security argument stands on its own and applies even where the identity argument does not.
 
-## The eighteen properties against the rule
+## The pinned properties against the rule
 
-Listed in full so there is no silent subset. "Deferred" means the rule admits it but no consumer has asked; it becomes an issue when one does.
+Listed in full so there is no silent subset. There were eighteen when this was decided; the rows after `generalCategoryMarks` were pinned later, and each was dispositioned against the same rule when it arrived. "Deferred" means the rule admits it but no consumer has asked; it becomes an issue when one does.
 
 | Module | Object | Property | Disposition |
 | :--- | :--- | :--- | :--- |
@@ -81,6 +81,10 @@ Listed in full so there is no silent subset. "Deferred" means the rule admits it
 | `:ubilibet` | `IdnaTables` | `idnaMappings` | Deferred — passes the rule for status, valued; the mapping itself is UTS-46 processing, which `:ubilibet` exposes |
 | `:ubilibet` | `IdnaTables` | `joiningTypes` | Internal — its use is inside UTS-46 bidi and ZWJ validation |
 | `:ubilibet` | `IdnaTables` | `generalCategoryMarks` | Internal — a derived subset of `generalCategories`, which is the property a caller would want |
+| `:unicode` | `ScriptTables` | `scripts` | **Public** — `UnicodeScript.of`, #59. The first valued property on a stable surface: it returns the long name as `Scripts.txt` spells it, a `String` |
+| `:unicode` | `ScriptTables` | `scriptExtensions` | **Public** — `UnicodeScript.extensionsOf`, #59, as a set of long names |
+| `:unicode` | `ScriptTables` | `scriptAliases` | **Public** — `UnicodeScript.shortNameOf`, #59: the ISO 15924 spelling of a long name, which `ScriptExtensions.txt` and ICU's `UScript` both use |
+| `:unicode` | `TextTables` | `nfkcCasefold` | Internal — reachable as the `nfkc.casefold` text rule, #57; the table is that rule's mapping and nothing else |
 
 ## Consequences
 

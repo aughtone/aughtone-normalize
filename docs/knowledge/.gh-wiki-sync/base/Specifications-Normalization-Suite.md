@@ -3,7 +3,7 @@
 DOC-0001 · 2026-09-07
 Keywords: canonical form, byte stability, blind matching, hash the same value twice, module layout, which module do I depend on, policy id and version, what breaks a stored hash, adding a normalizer, Unicode table versions
 
-How the suite is put together and what each part promises. The reasoning behind these rules, the options rejected on the way, and the questions still open are in [Normalizing identifiers for blind matching](Research-RAD-0001-Identifier-And-Text-Normalization).
+How the suite is put together and what each part promises. The reasoning behind these rules, the options rejected on the way, and the questions still open are in [Normalizing identifiers for blind matching](Research-Identifier-And-Text-Normalization).
 
 ## The governing property
 
@@ -16,14 +16,14 @@ Two rules enforce it:
 
 ## Modules
 
-Group `io.github.aughtone.normalize`. A shared base plus functional modules: **functional modules depend on the base, never the reverse, and never on each other in a cycle.** **A module boundary sits where what a caller must carry changes** — a table or an external dependency — not between normalizers. A caller never carries data it does not use, and the table-free normalizers share one bundle. The reasoning and the layouts rejected are in [ADR-0003](Decisions-ADR-0003-Bundling-Modules-By-Weight).
+Group `io.github.aughtone.normalize`. A shared base plus functional modules: **functional modules depend on the base, never the reverse, and never on each other in a cycle.** **A module boundary sits where what a caller must carry changes** — a table or an external dependency — not between normalizers. A caller never carries data it does not use, and the table-free normalizers share one bundle. The reasoning and the layouts rejected are in [ADR-0003](Decisions-Bundling-Modules-By-Weight).
 
 | Module | Coordinate | Contains | Depends on | Ships a table? |
 | :--- | :--- | :--- | :--- | :--- |
 | `:common` | `io.github.aughtone.normalize:common` | the shared contract — `Normalized`, `NormalizationStep`, policy + version base | `aughtone-types` | No |
 | `:quodlibet` | `io.github.aughtone.normalize:quodlibet` | every normalizer carrying no table of its own — email and its pieces, credit-card/PAN, IBAN, IPv4, IPv6 and networks, MAC addresses, UUIDs, the username base | `api(:common)`, `api(:ubilibet)` | No — permanent, and it ships no data a caller who touches no domain keeps |
 | `:phone` | `io.github.aughtone.normalize:phone` | phone → E.164 | `api(:common)` + `aughtone-phonenumber` | No (region metadata, not Unicode) |
-| `:unicode` | `io.github.aughtone.normalize:unicode` | configurable text normalization — control, trim, spaces, case, case folding, NFC, NFD, NFKC, NFKD — and any character property more than one module needs; its Android artifact bundles the `TextPolicyRuleOrder` lint check | `api(:common)` | Yes — normalization tables, delta-packaged, plus shared properties |
+| `:unicode` | `io.github.aughtone.normalize:unicode` | configurable text normalization — control, trim, spaces, case, case folding, NFC, NFD, NFKC, NFKD, NFKC_Casefold, the search rules and `SearchFoldedU17` — and any character property more than one module needs; its Android artifact bundles the `TextPolicyRuleOrder` lint check | `api(:common)` | Yes — normalization tables, delta-packaged, plus shared properties |
 | `:confusables` | `io.github.aughtone.normalize:confusables` | UTS-39 skeletons | `api(:unicode)` | Yes — confusable mappings, mirroring, paired brackets |
 | `:ubilibet` | `io.github.aughtone.normalize:ubilibet` | every hostname and domain, ASCII included (UTS-46, Punycode), URL, and validating ToUnicode for display | `api(:unicode)` | Yes — IDNA mapping, joining type |
 
@@ -43,7 +43,7 @@ What this suite intends to normalize. **This table is the canonical list** — a
 | :--- | :--- | :--- | :--- |
 | Email | `:quodlibet` | no | **built** — published as `:email` at `0.0.1`, moved in [#12](https://github.com/aughtone/aughtone-normalize/issues/12) |
 | Phone → E.164 | `:phone` | no (region metadata, not Unicode) | **built** — [#1](https://github.com/aughtone/aughtone-normalize/issues/1) |
-| Text: control, trim, spaces, case, case folding, NFC / NFD / NFKC / NFKD | `:unicode` | yes, for Unicode rules | **built** — [#2](https://github.com/aughtone/aughtone-normalize/issues/2), configurable since [#16](https://github.com/aughtone/aughtone-normalize/issues/16) |
+| Text: control, trim, spaces, case, case folding, NFC / NFD / NFKC / NFKD / NFKC_Casefold, search folding | `:unicode` | yes, for Unicode rules | **built** — [#2](https://github.com/aughtone/aughtone-normalize/issues/2), configurable since [#16](https://github.com/aughtone/aughtone-normalize/issues/16), NFKC_Casefold since [#57](https://github.com/aughtone/aughtone-normalize/issues/57), search folding since [#60](https://github.com/aughtone/aughtone-normalize/issues/60) |
 | Hostname / domain / punycode (UTS-46) | `:ubilibet` | yes | **built** — [#10](https://github.com/aughtone/aughtone-normalize/issues/10) |
 | URL | `:ubilibet` | yes (the host is a hostname) | **built** — [#7](https://github.com/aughtone/aughtone-normalize/issues/7) |
 | Confusables / skeleton (UTS-39) | `:confusables` | yes | **built** — [#11](https://github.com/aughtone/aughtone-normalize/issues/11) |
@@ -58,7 +58,7 @@ What this suite intends to normalize. **This table is the canonical list** — a
 
 **Slug was considered and declined** — it is a display artifact rather than an identity, and transliterating one requires editorial choices this suite would have to freeze forever. The reasoning is kept in [Slug Normalization](Reference-Out-Of-Scope-Slug-Normalization). **URL** was the other contested entry and is in: it stays narrowly scoped to transforms that cannot change which resource is addressed, which is recorded on its issue.
 
-The no-table normalizers share `:quodlibet`; a table-driven normalizer lives in the module that carries its table. **Unicode data is produced only by the table generator ([ADR-0002](Decisions-ADR-0002-Generating-The-Unicode-Tables), built under [#9](https://github.com/aughtone/aughtone-normalize/issues/9)), and ships in the module that needs it** — and a table needed by more than one module lives in `:unicode`, so it exists once.
+The no-table normalizers share `:quodlibet`; a table-driven normalizer lives in the module that carries its table. **Unicode data is produced only by the table generator ([ADR-0002](Decisions-Generating-The-Unicode-Tables), built under [#9](https://github.com/aughtone/aughtone-normalize/issues/9)), and ships in the module that needs it** — and a table needed by more than one module lives in `:unicode`, so it exists once.
 
 ## The common contract
 
@@ -83,7 +83,7 @@ A **policy** is a frozen, named rule-set with a stable `id` and `version` — th
 - **A constant names a canonical chain**, ordered the same way: `E164Lenient` is `phone.e164:lenient`, `AsciiU17Lenient` is `domain.ascii.u17:lenient`, `e164ForRegionLenient("ca")` is `phone.e164:region.ca:lenient`. A relaxation is last among a base's own links, and therefore last outright for any policy that adds no steps.
 
 - **`U` is the data version; `V` is the policy version.** `AsciiU17` is frozen against Unicode 17, matching the `u17` in its id. `Address` is version 1 of a policy that carries no data. The two are different things and must not share a letter: a policy version appears in a constant's name only once it exceeds 1, so freezing a second version of `AsciiU17` would name it `AsciiU17V2` and leave the first name untouched.
-- **A configurable policy renders its configuration as its id.** A text policy's base names the Unicode release only when a rule uses Unicode data (`text` or `text.u17`), each rule is a parameter link in the normalizer's fixed application order, and a rule in the other character set is marked `.ascii`. Its resolver rebuilds the policy from the id and refuses any spelling that does not render back identically, so one configuration has exactly one id.
+- **A configurable policy renders its configuration as its id.** A text policy's base names the Unicode release only when a rule uses Unicode data (`text` or `text.u17`), each rule is a parameter link in the normalizer's application order - fixed, except that the space rules follow a rule that can create or expose whitespace and a case rule follows a compatibility form, so that every policy is idempotent ([ADR-0005](Decisions-Making-Every-Text-Policy-Idempotent)) - and a rule in the other character set is marked `.ascii`. Its resolver rebuilds the policy from the id and refuses any spelling that does not render back identically, so one configuration has exactly one id.
 - **Combinations are open; rule sets are closed.** A caller may assemble a chain from published links, because the result is completely described by its own id. A caller may never introduce a link: an unknown link fails the whole chain, so no rule set exists that nobody published.
 - **The Unicode version segment is `u<major>`**, with the minor appended only when it is not zero — `u17` is Unicode 17.0.0, `u15-1` is 15.1.0. Every Unicode release since 5.1 has carried an update digit of zero, so the short form still names exactly one release.
 - **Ids are lowercase ASCII.** A link matches `[a-z0-9]+(\.[a-z0-9]+)*`, which is why a region reads `region.ca` and not `region-CA`. A segment carries no hyphen, so a Unicode minor release is spelled `u15.1`.
@@ -100,10 +100,10 @@ A **policy** is a frozen, named rule-set with a stable `id` and `version` — th
 
 ### Detecting a material change
 
-A build-time check, not a judgement call. As written it applies to the normalization tables in `:unicode`, whose changes the Unicode stability policy guarantees are additive. The IDNA tables in `:ubilibet` may also change characters that were previously disallowed, and the confusable mappings in `:confusables` may change any mapping between versions, so those two modules adapt the check rather than inherit it ([ADR-0003](Decisions-ADR-0003-Bundling-Modules-By-Weight)):
+A build-time check, not a judgement call. As written it applies to the normalization tables in `:unicode`, whose changes the Unicode stability policy guarantees are additive. The IDNA tables in `:ubilibet` may also change characters that were previously disallowed, and the confusable mappings in `:confusables` may change any mapping between versions, so those two modules adapt the check rather than inherit it ([ADR-0003](Decisions-Bundling-Modules-By-Weight)):
 
 1. Regenerate the tables from the new Unicode UCD and **diff against the frozen baseline**, which the generator does entry by entry, classifying every difference as an addition, a modification of an existing entry, or a removal. The Unicode stability policy forbids changing existing normalization mappings, so a modification or removal there is a hard stop: the generator refuses to write and the build fails, to be investigated rather than accepted.
-2. **Empty diff → no new epoch. Additions → new epoch**, and the diff *is* the delta. Running it is [Regenerating the Unicode Tables](Guides-DOC-0006-Regenerating-The-Unicode-Tables).
+2. **Empty diff → no new epoch. Additions → new epoch**, and the diff *is* the delta. Running it is [Regenerating the Unicode Tables](Guides-Regenerating-The-Unicode-Tables).
 3. Validate against the new version's official `NormalizationTest.txt`: the new base+delta normalizer must pass 100%, and the old frozen normalizer must pass everything *except* the new-character cases — which proves the delta is exactly the additions and nothing else moved.
 
 ### Delta-packaged tables
@@ -117,7 +117,7 @@ A normalizer in one module may need a step that lives in another — email optio
 - `:common` defines an **open `interface NormalizationStep`**. Sealed types cannot be extended across module boundaries, so extensibility comes from an interface.
 - The table-carrying modules provide implementations — any `TextPolicy` from `:unicode`, `SkeletonU17` from `:confusables` — and each depends on `:common` via `api(...)`. A step contributes a **group** of links: its first link opens the group at a phase, and the rest are its own qualifiers, so a configured text policy composes whole.
 - `:quodlibet` accepts steps **by the `:common` interface** rather than by depending on whatever module provides them. A caller wanting email + punycode depends on both and composes: `normalizeUsername(value, UsernamePolicy.Basic, listOf(TextPolicy.NfcU17))`.
-- **That is composition, and it is not the same as needing another normalizer to be correct.** `:quodlibet` does depend on `:ubilibet`, because `normalizeEmailParts` returns a domain and a domain has one right reading. Where the choice is a caller's, it arrives as a step through `:common`; where there is only one correct answer, the module depends on whoever has it rather than publishing a second, weaker reading. See [ADR-0003](Decisions-ADR-0003-Bundling-Modules-By-Weight), amended.
+- **That is composition, and it is not the same as needing another normalizer to be correct.** `:quodlibet` does depend on `:ubilibet`, because `normalizeEmailParts` returns a domain and a domain has one right reading. Where the choice is a caller's, it arrives as a step through `:common`; where there is only one correct answer, the module depends on whoever has it rather than publishing a second, weaker reading. See [ADR-0003](Decisions-Bundling-Modules-By-Weight), amended.
 - Composition is not a special case: a composed policy is the same **chain of links** as any other, with steps after the base and its qualifiers — `username.basic:text.u17:nfc`. The id describes the policy completely, which is what makes it auditable and resolvable later. There is no anonymous composition.
 - **Order is validated** when the chain is built and again when an id is parsed. Each step declares a phase (map → normalize → encode) and the builder enforces canonical order. There is one correct order; reordering is degenerate rather than useful (punycode→NFC applies NFC over ASCII, a no-op).
 
