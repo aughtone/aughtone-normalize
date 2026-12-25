@@ -31,17 +31,26 @@ jobs:
         run: |
           VERSION=$(grep "versionName =" gradle/libs.versions.toml | cut -d'"' -f2)
           echo "VERSION=$VERSION" >> $GITHUB_OUTPUT
+      - name: Extract release notes
+        # Before anything is tagged, released or uploaded: a version with no CHANGELOG.md section, or an empty
+        # one, stops the workflow here with nothing gone out.
+        run: .github/release-notes.sh "${{ steps.get_version.outputs.VERSION }}" > "$RUNNER_TEMP/release-notes.md"
       - name: Create Release
         id: release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ steps.get_version.outputs.VERSION }}
-          name: Release ${{ steps.get_version.outputs.VERSION }}
-          draft: false
-          prerelease: false
-          generate_release_notes: true
+        # An existing release is left as it is; its id is still passed on, so publish runs as before.
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "Release $TAG already exists; leaving it alone."
+          else
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "Release $VERSION" \
+              --notes-file "$RUNNER_TEMP/release-notes.md"
+          fi
+          echo "id=$(gh release view "$TAG" --json databaseId --jq .databaseId)" >> "$GITHUB_OUTPUT"
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: v${{ steps.get_version.outputs.VERSION }}
+          VERSION: ${{ steps.get_version.outputs.VERSION }}
 
   publish:
     name: Release build and publish

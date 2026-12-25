@@ -33,13 +33,13 @@ gh api /repos/aughtone/aughtone-normalize/actions/organization-secrets --jq '.se
 
 1. **Start the release branch** from `develop` — `release/v<version>`.
 2. **Bump the version** in `gradle/libs.versions.toml` — `versionName` under `[versions]`. Every module reads it. **Do this before `master` sees the merge**: the workflow greps that exact line to derive the tag name, so whatever the file says is what gets tagged and published. Set `metadata.version` in each module's `SKILL.md` to the same version; `DependencySkillTest` fails until they agree.
-3. **Move the `CHANGELOG.md` entries** from `## [Unreleased]` into a new dated version heading, and update the link definitions at the bottom of the file.
+3. **Move the `CHANGELOG.md` entries** from `## [Unreleased]` into a new dated version heading, and update the link definitions at the bottom of the file. **That section must exist, and not be empty, before `master` sees the merge**: it becomes the GitHub release's notes, and the workflow stops before tagging anything if `.github/release-notes.sh` cannot find it. Check it with `.github/release-notes.sh <version>`, which prints exactly what the release will say.
 4. **Merge the release branch into `master`**, and back into `develop` so the version bump and changelog are not stranded on a branch.
 5. **Push `master`.** That push is the trigger. Push `develop` and any tags too.
 
-The workflow then creates the GitHub release with generated notes and runs `./gradlew publishToMavenCentral` with `automaticRelease = true`, so the staging repository closes and releases without a manual step in the Central portal.
+The workflow then creates the GitHub release, with that version's changelog section as its notes, and runs `./gradlew publishToMavenCentral` with `automaticRelease = true`, so the staging repository closes and releases without a manual step in the Central portal.
 
-Publishing a GitHub release by hand also works and runs the publish job on its own — useful for re-running a failed upload without another merge.
+If a release for the tag already exists, the workflow leaves it as it is and goes on to publish. Publishing a GitHub release by hand also works and runs the publish job on its own — useful for re-running a failed upload without another merge.
 
 ## Before you merge to master
 
